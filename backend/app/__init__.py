@@ -1,0 +1,1 @@
+"""ProfitLens backend application package."""

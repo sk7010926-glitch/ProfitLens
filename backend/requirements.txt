@@ -1,0 +1,17 @@
+# ProfitLens Backend MVP Dependencies (Python 3.13+ prebuilt binary wheels verified)
+fastapi>=0.115.0,<1.0.0
+uvicorn[standard]>=0.32.0,<1.0.0
+python-multipart>=0.0.12,<1.0.0
+pandas>=2.2.3,<3.0.0
+numpy>=2.1.0,<3.0.0
+sqlalchemy>=2.0.36,<2.1.0
+alembic>=1.14.0,<2.0.0
+psycopg[binary,pool]>=3.2.0,<4.0.0
+argon2-cffi>=23.1.0,<26.0.0
+email-validator>=2.2.0,<3.0.0
+boto3>=1.35.0,<2.0.0
+httpx>=0.27.0,<1.0.0
+
+# Testing & memory verification
+pytest>=8.3.0,<9.0.0
+psutil>=6.0.0,<8.0.0

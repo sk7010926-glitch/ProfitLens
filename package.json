@@ -1,0 +1,14 @@
+{
+  "name": "profitlens-workspace",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Root dev orchestration for ProfitLens (frontend/ + backend/)",
+  "scripts": {
+    "dev": "concurrently --kill-others-on-fail --names \"API,WEB\" --prefix-colors \"cyan,green\" \"backend\\.venv\\Scripts\\python.exe -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000 --reload --reload-dir backend/app --workers 1\" \"npm --prefix frontend run dev\"",
+    "test:backend": "backend\\.venv\\Scripts\\python.exe -m pytest backend\\tests",
+    "test:frontend": "npm --prefix frontend run test"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  }
+}
