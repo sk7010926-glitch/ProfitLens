@@ -1,23 +1,30 @@
 import { render, screen } from "@testing-library/react";
-import { describe, expect, it, vi, beforeEach } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App.jsx";
 
-describe("App Phase 1 smoke test", () => {
+describe("App root router smoke test", () => {
   beforeEach(() => {
     vi.stubGlobal(
       "fetch",
       vi.fn(() =>
         Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve({ status: "ok", service: "profitlens-api", version: "0.1.0" }),
+          ok: false,
+          status: 401,
+          headers: new Headers(),
+          json: () =>
+            Promise.resolve({
+              code: "AUTH_REQUIRED",
+              message: "Authentication required.",
+              details: [],
+            }),
         })
       )
     );
   });
 
-  it("renders ProfitLens initialization shell and displays API status", async () => {
+  it("renders ProfitLens login screen cleanly when unauthenticated", async () => {
+    window.history.pushState({}, "", "/dataset");
     render(<App />);
-    expect(screen.getByRole("heading", { name: "ProfitLens" })).toBeInTheDocument();
-    expect(await screen.findByText(/profitlens-api/i)).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /Sign in to ProfitLens/i })).toBeInTheDocument();
   });
 });

@@ -130,13 +130,13 @@ flowchart TB
 
 ---
 
-## 4. Proposed Project Directory Structure
+## 4. Project Directory Structure
 
-> **Note:** Per Phase 7 constraints, this structure is **proposed planning documentation only**—no new directories or files inside `frontend/` or `backend/` have been created yet.
+> **Implementation Status:** `backend/` core modules (Phases 2–6) and `frontend/src/` (Phase 7 auth, Dataset & Quality Hub, error reporting, cleaning summary, profile) are implemented; analytics dashboard/inspector views are scheduled for Phase 8, and `frontend/functions/` + `.github/workflows/` for Phase 11.
 
 ```text
 ProfitLens/
-├── .github/workflows/                  # CI/CD: Postgres integration tests, Vitest, Alembic, deploy
+├── .github/workflows/                  # CI/CD (Phase 11): Postgres tests, Vitest, Alembic, deploy
 ├── package.json                        # Root dev runner only (concurrently: npm run dev)
 ├── .gitignore                          # Excludes node_modules/, .venv/, tmp/, logs/, .env*
 ├── docs/                               # All planning & design docs (project-rules.md Rule 4)
@@ -150,16 +150,17 @@ ProfitLens/
 ├── frontend/                           # Isolated React + Vite app (Rule 1)
 │   ├── package.json
 │   ├── vite.config.js                  # Local /api proxy to 127.0.0.1:8000
-│   ├── functions/api/[[path]].js       # Cloudflare Pages Function reverse proxy (/api/* -> backend)
+│   ├── functions/api/[[path]].js       # Cloudflare Pages Function reverse proxy (Phase 11)
 │   ├── index.html
 │   └── src/
 │       ├── main.jsx
 │       ├── App.jsx
 │       ├── api/                        # Fetch client (credentials: include, CSRF header)
 │       ├── context/                    # AuthContext, DatasetContext & FilterContext
-│       ├── components/                 # ProtectedRoute, KPI cards, filters, charts, tables, print
-│       ├── pages/                      # Auth, Verify/Reset, Profile & Protected Workspace views
-│       ├── styles/                     # App CSS + @media print stylesheet
+│       ├── components/                 # UI primitives, layout shell, routing, auth, dataset, profile
+│       ├── pages/                      # Auth, Verify/Reset, Profile, Dataset Hub, Phase 8 stubs
+│       ├── styles/                     # Design tokens, App CSS & @media print stylesheet
+│       ├── utils/                      # Formatters, returnTo sanitizer, passphrase policy helper
 │       └── tests/                      # Vitest + React Testing Library tests
 └── backend/                            # Isolated Python + FastAPI app (Rule 2)
     ├── requirements.txt                # MVP Python dependencies (V2/V3 added per phase)
@@ -274,7 +275,7 @@ To ensure `512 MB` free-tier PaaS containers are **never assumed safe without ru
 | **Resident DataFrame RAM Cache (`MAX_CACHE_MEMORY_MB` / `MAX_MEMORY_DATASETS`)** | **`80 MB` / `1` dataset** (`MAX_SINGLE_DF_MEMORY_MB = 80`) | **`512 MB` / `2` datasets** (`MAX_SINGLE_DF_MEMORY_MB = 300`) |
 | **Argon2id Auth Hashing (`MAX_CONCURRENT_AUTH_HASHES` × `memory_cost`)** | **`1` × `19 MiB`** (`m=19456, t=2, p=1` OWASP min) = `~20 MB` | **`2` × `46–64 MiB`** = `~92–128 MB` |
 | **Concurrent Analytics Queries (`MAX_CONCURRENT_ANALYTICS`) + Export Stream** | **`2` concurrent** (`~30–40 MB`) + `~10 MB` stream | **`4` concurrent** (`~60–80 MB`) + `~15 MB` stream |
-| **Estimated Worst-Case Peak RSS (`~310–365 MB`) / Verified Phase 6 Benchmark** | **Measured `CLOUD-MEM-TEST-01` (`5.5 MB` E2E): `192.07 MB` Peak RSS** (`<= 512 MB` ceiling; `MEM-TEST-01` DF: `5.83 MB`) | **`~0.65–0.95 GB` ceiling (`MEM-TEST-02` `100k` rows E2E: `259.02 MB` Peak RSS)** |
+| **Estimated Worst-Case Peak RSS (`~310–365 MB`) / Verified Phase 6 Benchmark** | **Measured `CLOUD-MEM-TEST-01` (`5.5 MB` E2E): `195.61 MB` Peak RSS** (`<= 512 MB` ceiling; `MEM-TEST-01` DF: `5.83 MB`) | **`~0.65–0.95 GB` ceiling (`MEM-TEST-02` `100k` rows E2E: `261.66 MB` Peak RSS)** |
 
 - **Global Concurrency, Quotas & Abuse Limits:**
   - Semaphores enforce `MAX_CONCURRENT_INGESTIONS = 1` and tier-profile `MAX_CONCURRENT_AUTH_HASHES` + `MAX_CONCURRENT_ANALYTICS` (returning `503 SERVICE_BUSY` with `Retry-After` if queue timeout expires).

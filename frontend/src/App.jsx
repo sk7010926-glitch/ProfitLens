@@ -1,46 +1,65 @@
-import { useEffect, useState } from "react";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import ErrorBoundary from "./components/common/ErrorBoundary.jsx";
+import AppShell from "./components/layout/AppShell.jsx";
+import { ProtectedRoute, PublicOnlyRoute } from "./components/routing/RouteGuards.jsx";
+import { AuthProvider } from "./context/AuthContext.jsx";
+import { DatasetProvider } from "./context/DatasetContext.jsx";
+import { FilterProvider } from "./context/FilterContext.jsx";
+import DatasetPage from "./pages/DatasetPage.jsx";
+import Phase8PlaceholderPage from "./pages/Phase8PlaceholderPage.jsx";
+import ProfilePage from "./pages/ProfilePage.jsx";
+import ForgotPasswordPage from "./pages/auth/ForgotPasswordPage.jsx";
+import LoginPage from "./pages/auth/LoginPage.jsx";
+import RegisterPage from "./pages/auth/RegisterPage.jsx";
+import ResetPasswordPage from "./pages/auth/ResetPasswordPage.jsx";
+import VerifyEmailPage from "./pages/auth/VerifyEmailPage.jsx";
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL || "/api";
+export function ProfitLensRoutes() {
+  return (
+    <ErrorBoundary>
+      <FilterProvider>
+        <AuthProvider>
+          <DatasetProvider>
+            <Routes>
+              <Route element={<PublicOnlyRoute />}>
+                <Route path="/login" element={<LoginPage />} />
+                <Route path="/register" element={<RegisterPage />} />
+                <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+                <Route path="/reset-password" element={<ResetPasswordPage />} />
+              </Route>
+
+              {/* Accessible both signed-in (unverified) and signed-out */}
+              <Route path="/verify-email" element={<VerifyEmailPage />} />
+
+              <Route element={<ProtectedRoute />}>
+                <Route element={<AppShell />}>
+                  <Route path="/" element={<Navigate to="/dataset" replace />} />
+                  <Route path="/dataset" element={<DatasetPage />} />
+                  <Route
+                    path="/dashboard"
+                    element={<Phase8PlaceholderPage section="dashboard" />}
+                  />
+                  <Route
+                    path="/inspector"
+                    element={<Phase8PlaceholderPage section="inspector" />}
+                  />
+                  <Route path="/profile" element={<ProfilePage />} />
+                </Route>
+              </Route>
+
+              <Route path="*" element={<Navigate to="/dataset" replace />} />
+            </Routes>
+          </DatasetProvider>
+        </AuthProvider>
+      </FilterProvider>
+    </ErrorBoundary>
+  );
+}
 
 export default function App() {
-  const [health, setHealth] = useState({ status: "checking", detail: "" });
-
-  useEffect(() => {
-    const controller = new AbortController();
-
-    fetch(`${API_BASE}/health`, {
-      credentials: "include",
-      signal: controller.signal,
-    })
-      .then(async (res) => {
-        if (!res.ok) {
-          throw new Error(`HTTP ${res.status}`);
-        }
-        return res.json();
-      })
-      .then((data) => {
-        setHealth({ status: "ok", detail: `${data.service} (${data.version})` });
-      })
-      .catch((err) => {
-        if (err.name !== "AbortError") {
-          setHealth({ status: "offline", detail: err.message });
-        }
-      });
-
-    return () => controller.abort();
-  }, []);
-
   return (
-    <main className="phase1-shell">
-      <section className="phase1-card">
-        <h1>ProfitLens</h1>
-        <p className="subtitle">Retail Profit &amp; Loss Analytics — Phase 1 Environment Ready</p>
-        <div className="status-row" role="status" aria-live="polite">
-          <span>Backend API Status:</span>
-          <strong>{health.status}</strong>
-          {health.detail && <code>{health.detail}</code>}
-        </div>
-      </section>
-    </main>
+    <BrowserRouter>
+      <ProfitLensRoutes />
+    </BrowserRouter>
   );
 }
