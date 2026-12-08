@@ -95,15 +95,25 @@ def test_profile_defaults_and_startup_validation(
         validate_settings(bad_r2)
 
 
-def test_no_premature_analytics_or_export_routes(tmp_path: Path) -> None:
-    """Confirm Phase 5 exposes only system, auth, and dataset routes (no analytics/exports/MFA)."""
+def test_no_premature_v2_v3_or_mfa_routes(tmp_path: Path) -> None:
+    """Confirm Phase 6 exposes MVP system, auth, dataset, analytics, and export routes only."""
     app = create_app(_base_settings(tmp_path))
     paths = set(app.openapi()["paths"].keys())
     assert "/api/health" in paths
     assert "/api/ready" in paths
     assert any(p.startswith("/api/auth/") for p in paths)
-    assert {"/api/datasets", "/api/datasets/builtin", "/api/datasets/upload", "/api/datasets/{dataset_id}"}.issubset(paths)
-    assert not any("/dashboard" in p or "/inspector" in p or "/export/" in p for p in paths)
+    assert {
+        "/api/datasets",
+        "/api/datasets/builtin",
+        "/api/datasets/upload",
+        "/api/datasets/{dataset_id}",
+        "/api/datasets/{dataset_id}/dashboard",
+        "/api/datasets/{dataset_id}/inspector",
+        "/api/datasets/{dataset_id}/export/csv",
+        "/api/datasets/{dataset_id}/export/json",
+        "/api/datasets/{dataset_id}/export/cleaned-csv",
+    }.issubset(paths)
+    assert not any("forecast" in p or "simulate" in p or "recommendations" in p or "history" in p for p in paths)
     assert not any("totp" in p or "mfa" in p for p in paths)
 
 

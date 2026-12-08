@@ -152,11 +152,17 @@ Used identically by `/dashboard`, `/inspector`, `/export/csv`, and `/export/json
     "missing_ship_date_rows": 0,
     "row_id_warnings": 0,
     "exact_business_duplicate_pairs": 1,
+    "exact_business_duplicate_rows_flagged": 1,
     "split_order_product_pairs": 7,
     "product_id_multi_name_count": 32,
     "product_name_multi_id_count": 16,
     "non_positive_sales_or_qty_rows": 0,
-    "ship_before_order_rows": 0
+    "ship_before_order_rows": 0,
+    "before_after": {
+      "rows_before": 9994,
+      "rows_after": 9994,
+      "rows_deleted": 0
+    }
   },
   "warnings": [
     {
@@ -224,6 +230,9 @@ Used identically by `/dashboard`, `/inspector`, `/export/csv`, and `/export/json
   ],
   "by_discount_tier": [
     { "tier_label": "0%", "discount_min": 0.0, "discount_max": 0.0, "sales": 0.0, "profit": 0.0, "profit_margin_pct": null, "loss_line_count": 0, "line_count": 0, "loss_line_rate_pct": null }
+  ],
+  "by_product": [
+    { "product_id": "TEC-MA-10000418", "product_name": "Cubify CubeX 3D Printer Double Head Print", "category": "Technology", "sub_category": "Machines", "has_id_collision": false, "has_name_collision": false, "line_count": 1, "units_sold": 3, "total_sales": 4499.98, "total_profit": -6599.98, "profit_margin_pct": -146.67, "avg_discount_pct": 50.0, "loss_line_count": 1 }
   ],
   "disclaimers": {
     "profit_scope": "All profit values reflect order-line profit from transaction records, not company-wide Net P&L (excludes COGS breakdown, fixed OpEx, marketing, payroll, and taxes).",

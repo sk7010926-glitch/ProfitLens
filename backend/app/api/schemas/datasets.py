@@ -61,6 +61,7 @@ class DatasetDetailResponse(BaseModel):
     compressed_size_bytes: int
     error_report_id: uuid.UUID | None = None
     validation_summary: DatasetValidationSummaryOut
+    cleaning_summary: dict[str, Any] | None = None
     warnings: list[ValidationWarningOut]
     filter_bounds: FilterBoundsOut
     created_at: datetime | str

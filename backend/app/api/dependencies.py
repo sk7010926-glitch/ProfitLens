@@ -20,6 +20,7 @@ from app.services.auth_service import SESSION_COOKIE_NAME, AuthService
 from app.services.blob_store import DatasetBlobStore
 from app.services.dataset_service import DatasetService
 from app.services.error_report_service import ErrorReportService
+from app.services.session_store import SessionStore
 
 logger = get_logger("profitlens.authz")
 
@@ -52,6 +53,11 @@ def get_dataset_service(request: Request) -> DatasetService:
 def get_error_report_service(request: Request) -> ErrorReportService:
     """Return ErrorReportService bound to application state."""
     return request.app.state.error_report_service
+
+
+def get_session_store(request: Request) -> SessionStore:
+    """Return SessionStore LRU DataFrame cache bound to application state."""
+    return request.app.state.session_store
 
 
 def get_client_ip(request: Request) -> str:
@@ -182,6 +188,7 @@ __all__ = [
     "get_db",
     "get_error_report_service",
     "get_optional_user",
+    "get_session_store",
     "require_owned_dataset",
     "require_owned_error_report",
     "require_verified_user",

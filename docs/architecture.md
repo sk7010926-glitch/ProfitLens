@@ -274,7 +274,7 @@ To ensure `512 MB` free-tier PaaS containers are **never assumed safe without ru
 | **Resident DataFrame RAM Cache (`MAX_CACHE_MEMORY_MB` / `MAX_MEMORY_DATASETS`)** | **`80 MB` / `1` dataset** (`MAX_SINGLE_DF_MEMORY_MB = 80`) | **`512 MB` / `2` datasets** (`MAX_SINGLE_DF_MEMORY_MB = 300`) |
 | **Argon2id Auth Hashing (`MAX_CONCURRENT_AUTH_HASHES` × `memory_cost`)** | **`1` × `19 MiB`** (`m=19456, t=2, p=1` OWASP min) = `~20 MB` | **`2` × `46–64 MiB`** = `~92–128 MB` |
 | **Concurrent Analytics Queries (`MAX_CONCURRENT_ANALYTICS`) + Export Stream** | **`2` concurrent** (`~30–40 MB`) + `~10 MB` stream | **`4` concurrent** (`~60–80 MB`) + `~15 MB` stream |
-| **Estimated Worst-Case Peak RSS (Unverified)** | **`~310–365 MB`** (`<= 512 MB` ceiling; **requires runtime `CLOUD-MEM-TEST` verification**) | **`~0.65–0.95 GB`** (`<= 2 GB` ceiling) |
+| **Estimated Worst-Case Peak RSS (`~310–365 MB`) / Verified Phase 6 Benchmark** | **Measured `CLOUD-MEM-TEST-01` (`5.5 MB` E2E): `192.07 MB` Peak RSS** (`<= 512 MB` ceiling; `MEM-TEST-01` DF: `5.83 MB`) | **`~0.65–0.95 GB` ceiling (`MEM-TEST-02` `100k` rows E2E: `259.02 MB` Peak RSS)** |
 
 - **Global Concurrency, Quotas & Abuse Limits:**
   - Semaphores enforce `MAX_CONCURRENT_INGESTIONS = 1` and tier-profile `MAX_CONCURRENT_AUTH_HASHES` + `MAX_CONCURRENT_ANALYTICS` (returning `503 SERVICE_BUSY` with `Retry-After` if queue timeout expires).

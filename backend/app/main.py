@@ -21,6 +21,7 @@ from app.services.blob_store import get_blob_store
 from app.services.dataset_service import DatasetService
 from app.services.email_service import create_email_service
 from app.services.error_report_service import ErrorReportService
+from app.services.session_store import SessionStore
 
 _CLEANUP_INTERVAL_SECONDS = 300
 logger = get_logger("profitlens.lifecycle")
@@ -94,12 +95,17 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
         rate_limiter=app.state.rate_limiter,
         blob_store=app.state.blob_store,
     )
+    app.state.session_store = SessionStore(
+        cfg=cfg,
+        blob_store=app.state.blob_store,
+    )
     app.state.dataset_service = DatasetService(
         cfg=cfg,
         concurrency=app.state.concurrency,
         rate_limiter=app.state.rate_limiter,
         blob_store=app.state.blob_store,
         error_report_service=app.state.error_report_service,
+        session_store=app.state.session_store,
     )
 
     register_exception_handlers(app)

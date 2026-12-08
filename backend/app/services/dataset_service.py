@@ -16,7 +16,9 @@ from app.core.logging import get_logger
 from app.core.rate_limiter import PostgresRateLimiter
 from app.db.models import DatasetSession, PendingBlobDeletion, User, ValidationErrorReport
 from app.services.blob_store import DatasetBlobStore
+from app.services.cleaning_service import CleaningOutcome, clean_and_stage_csv
 from app.services.error_report_service import ErrorReportService
+from app.services.session_store import SessionStore
 from app.services.validation_service import ValidationOutcome, validate_and_stage_csv
 
 logger = get_logger("profitlens.datasets")
@@ -47,6 +49,7 @@ class DatasetService:
         rate_limiter: PostgresRateLimiter,
         blob_store: DatasetBlobStore,
         error_report_service: ErrorReportService | None = None,
+        session_store: SessionStore | None = None,
     ) -> None:
         self.cfg = cfg
         self.concurrency = concurrency
@@ -54,6 +57,9 @@ class DatasetService:
         self.blob_store = blob_store
         self.error_report_service = error_report_service or ErrorReportService(
             cfg=cfg, rate_limiter=rate_limiter, blob_store=blob_store
+        )
+        self.session_store = session_store or SessionStore(
+            cfg=cfg, blob_store=blob_store
         )
         self.staging_dir = cfg.local_storage_dir / "_staging"
 
@@ -224,6 +230,7 @@ class DatasetService:
                 display_name=display_name,
             )
             staged_gz_path: Path | None = None
+            staged_cleaned_gz_path: Path | None = None
             staged_errors_gz_path: Path | None = None
             try:
                 outcome: ValidationOutcome = validate_and_stage_csv(
@@ -269,6 +276,13 @@ class DatasetService:
                     )
 
                 assert staged_gz_path is not None
+                cleaning_outcome: CleaningOutcome = clean_and_stage_csv(
+                    staged_source_gz_path=staged_gz_path,
+                    staging_dir=self.staging_dir,
+                    cfg=self.cfg,
+                )
+                staged_cleaned_gz_path = cleaning_outcome.staged_cleaned_gz_path
+
                 now = datetime.now(timezone.utc)
                 expires_at = now + timedelta(minutes=self.cfg.tmp_ttl_minutes)
                 metadata_payload: dict[str, Any] = {
@@ -281,6 +295,7 @@ class DatasetService:
                     "peak_rss_mb": outcome.peak_rss_mb,
                     "row_count": outcome.row_count,
                     "validation_summary": outcome.validation_summary,
+                    "cleaning_summary": cleaning_outcome.cleaning_summary,
                     "warnings": outcome.warnings,
                     "filter_bounds": outcome.filter_bounds,
                     "created_at": reservation.created_at.isoformat(),
@@ -288,7 +303,8 @@ class DatasetService:
                 }
                 meta_bytes = json.dumps(metadata_payload, ensure_ascii=False).encode("utf-8")
                 gz_bytes = staged_gz_path.read_bytes()
-                total_blob_bytes = len(gz_bytes) + len(meta_bytes)
+                cleaned_gz_bytes = staged_cleaned_gz_path.read_bytes()
+                total_blob_bytes = len(gz_bytes) + len(cleaned_gz_bytes) + len(meta_bytes)
 
                 # Verify storage quota before writing and promoting active state
                 self._check_user_and_global_quotas(
@@ -314,6 +330,11 @@ class DatasetService:
                     self.blob_store.put_bytes(
                         f"{reservation.blob_key}/source.csv.gz",
                         gz_bytes,
+                        content_type="application/gzip",
+                    )
+                    self.blob_store.put_bytes(
+                        f"{reservation.blob_key}/cleaned.csv.gz",
+                        cleaned_gz_bytes,
                         content_type="application/gzip",
                     )
                     self.blob_store.put_bytes(
@@ -358,6 +379,8 @@ class DatasetService:
             finally:
                 if staged_gz_path is not None:
                     staged_gz_path.unlink(missing_ok=True)
+                if staged_cleaned_gz_path is not None:
+                    staged_cleaned_gz_path.unlink(missing_ok=True)
                 if staged_errors_gz_path is not None:
                     staged_errors_gz_path.unlink(missing_ok=True)
 
@@ -434,6 +457,7 @@ class DatasetService:
 
         dataset.status = "pending_delete"
         db.commit()
+        self.session_store.mark_for_delete(dataset.dataset_id)
 
         linked_reports = list(
             db.execute(
