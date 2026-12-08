@@ -25,6 +25,12 @@ class DatasetBlobStore(ABC):
     def get_bytes(self, blob_key: str) -> bytes:
         """Read stored bytes for blob_key, raising FileNotFoundError if absent."""
 
+    def open_binary_stream(self, blob_key: str) -> Any:
+        """Return readable binary stream for blob_key (override for zero-copy streaming)."""
+        from io import BytesIO
+
+        return BytesIO(self.get_bytes(blob_key))
+
     @abstractmethod
     def exists(self, blob_key: str) -> bool:
         """Return True if blob_key currently exists in the backing store."""
@@ -90,6 +96,12 @@ class LocalDiskBlobStore(DatasetBlobStore):
             raise FileNotFoundError(blob_key)
         return target.read_bytes()
 
+    def open_binary_stream(self, blob_key: str) -> Any:
+        target = self._resolve_safe(blob_key)
+        if not target.is_file():
+            raise FileNotFoundError(blob_key)
+        return target.open("rb")
+
     def exists(self, blob_key: str) -> bool:
         target = self._resolve_safe(blob_key)
         return target.is_file()
@@ -151,6 +163,17 @@ class R2BlobStore(DatasetBlobStore):
         try:
             resp = self._client.get_object(Bucket=self.bucket_name, Key=key)
             return resp["Body"].read()
+        except ClientError as exc:
+            error_code = exc.response.get("Error", {}).get("Code", "")
+            if error_code in {"NoSuchKey", "404", "NotFound"}:
+                raise FileNotFoundError(key) from exc
+            raise
+
+    def open_binary_stream(self, blob_key: str) -> Any:
+        key = _validate_relative_posix_key(blob_key).as_posix()
+        try:
+            resp = self._client.get_object(Bucket=self.bucket_name, Key=key)
+            return resp["Body"]
         except ClientError as exc:
             error_code = exc.response.get("Error", {}).get("Code", "")
             if error_code in {"NoSuchKey", "404", "NotFound"}:

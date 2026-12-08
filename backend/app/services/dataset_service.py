@@ -11,11 +11,12 @@ from sqlalchemy.orm import Session
 
 from app.core.concurrency import ConcurrencyGuards
 from app.core.config import Settings
-from app.core.exceptions import ConflictError, NotFoundError
+from app.core.exceptions import ConflictError, NotFoundError, ValidationAppError
 from app.core.logging import get_logger
 from app.core.rate_limiter import PostgresRateLimiter
-from app.db.models import DatasetSession, PendingBlobDeletion, User
+from app.db.models import DatasetSession, PendingBlobDeletion, User, ValidationErrorReport
 from app.services.blob_store import DatasetBlobStore
+from app.services.error_report_service import ErrorReportService
 from app.services.validation_service import ValidationOutcome, validate_and_stage_csv
 
 logger = get_logger("profitlens.datasets")
@@ -45,11 +46,15 @@ class DatasetService:
         concurrency: ConcurrencyGuards,
         rate_limiter: PostgresRateLimiter,
         blob_store: DatasetBlobStore,
+        error_report_service: ErrorReportService | None = None,
     ) -> None:
         self.cfg = cfg
         self.concurrency = concurrency
         self.rate_limiter = rate_limiter
         self.blob_store = blob_store
+        self.error_report_service = error_report_service or ErrorReportService(
+            cfg=cfg, rate_limiter=rate_limiter, blob_store=blob_store
+        )
         self.staging_dir = cfg.local_storage_dir / "_staging"
 
     def _check_user_and_global_quotas(
@@ -86,13 +91,20 @@ class DatasetService:
                 ),
             )
 
+        report_bytes = db.execute(
+            select(func.coalesce(func.sum(ValidationErrorReport.compressed_size_bytes), 0)).where(
+                ValidationErrorReport.owner_user_id == user_id,
+                ValidationErrorReport.status == "active",
+            )
+        ).scalar_one()
+
         max_user_bytes = self.cfg.max_user_storage_mb * 1024 * 1024
-        if int(user_bytes or 0) + additional_bytes > max_user_bytes:
+        if int(user_bytes or 0) + int(report_bytes or 0) + additional_bytes > max_user_bytes:
             raise ConflictError(
                 code="QUOTA_EXCEEDED",
                 message=(
                     f"Storage quota exceeded ({self.cfg.max_user_storage_mb} MB limit). "
-                    "Delete an existing dataset to free space."
+                    "Delete an existing dataset or error report to free space."
                 ),
             )
 
@@ -101,8 +113,13 @@ class DatasetService:
                 DatasetSession.status.in_(("uploading", "active"))
             )
         ).scalar_one()
+        global_report_bytes = db.execute(
+            select(func.coalesce(func.sum(ValidationErrorReport.compressed_size_bytes), 0)).where(
+                ValidationErrorReport.status == "active"
+            )
+        ).scalar_one()
         max_global_bytes = self.cfg.max_global_storage_mb * 1024 * 1024
-        if int(global_bytes or 0) + additional_bytes > max_global_bytes:
+        if int(global_bytes or 0) + int(global_report_bytes or 0) + additional_bytes > max_global_bytes:
             raise ConflictError(
                 code="QUOTA_EXCEEDED",
                 message="Global storage capacity limit reached. Please try again later.",
@@ -207,6 +224,7 @@ class DatasetService:
                 display_name=display_name,
             )
             staged_gz_path: Path | None = None
+            staged_errors_gz_path: Path | None = None
             try:
                 outcome: ValidationOutcome = validate_and_stage_csv(
                     source_path=source_path,
@@ -215,7 +233,42 @@ class DatasetService:
                     cfg=self.cfg,
                 )
                 staged_gz_path = outcome.staged_gz_path
+                staged_errors_gz_path = outcome.staged_errors_gz_path
 
+                if outcome.validation_status == "FAIL":
+                    self._rollback_failed_upload(
+                        db,
+                        dataset_id=reservation.dataset_id,
+                        blob_key=reservation.blob_key,
+                    )
+                    report_summary = self.error_report_service.persist_report(
+                        db,
+                        user=user,
+                        source_type=source_type,
+                        display_name=display_name,
+                        dataset_id=None,
+                        outcome=outcome,
+                    )
+                    missing_cols = [
+                        e["column_name"]
+                        for e in outcome.first_page_errors
+                        if e.get("error_code") == "MISSING_REQUIRED_COLUMN"
+                    ]
+                    if missing_cols:
+                        err_msg = f"Upload rejected: missing required columns [{', '.join(missing_cols)}]."
+                    else:
+                        err_msg = (
+                            f"CSV upload rejected with {outcome.total_errors} validation error(s) "
+                            f"across {outcome.affected_rows} row(s)."
+                        )
+                    raise ValidationAppError(
+                        code="VALIDATION_FAILED",
+                        message=err_msg,
+                        details=outcome.first_page_errors,
+                        extra_payload={"error_report": report_summary},
+                    )
+
+                assert staged_gz_path is not None
                 now = datetime.now(timezone.utc)
                 expires_at = now + timedelta(minutes=self.cfg.tmp_ttl_minutes)
                 metadata_payload: dict[str, Any] = {
@@ -241,31 +294,47 @@ class DatasetService:
                 self._check_user_and_global_quotas(
                     db,
                     user_id=user.id,
-                    additional_bytes=total_blob_bytes,
+                    additional_bytes=total_blob_bytes + outcome.error_report_compressed_bytes,
                     ignore_dataset_id=reservation.dataset_id,
                 )
 
-                self.blob_store.put_bytes(
-                    f"{reservation.blob_key}/source.csv.gz",
-                    gz_bytes,
-                    content_type="application/gzip",
+                report_summary = self.error_report_service.persist_report(
+                    db,
+                    user=user,
+                    source_type=source_type,
+                    display_name=display_name,
+                    dataset_id=reservation.dataset_id,
+                    outcome=outcome,
                 )
-                self.blob_store.put_bytes(
-                    f"{reservation.blob_key}/metadata.json",
-                    meta_bytes,
-                    content_type="application/json",
-                )
+                try:
+                    metadata_payload["error_report_id"] = report_summary["report_id"]
+                    metadata_payload["compressed_size_bytes"] = total_blob_bytes
+                    meta_bytes = json.dumps(metadata_payload, ensure_ascii=False).encode("utf-8")
 
-                reservation.encoding_used = outcome.encoding_used
-                reservation.row_count = outcome.row_count
-                reservation.compressed_size_bytes = total_blob_bytes
-                reservation.status = "active"
-                reservation.last_accessed_at = now
-                reservation.expires_at = expires_at
-                db.commit()
-                db.refresh(reservation)
+                    self.blob_store.put_bytes(
+                        f"{reservation.blob_key}/source.csv.gz",
+                        gz_bytes,
+                        content_type="application/gzip",
+                    )
+                    self.blob_store.put_bytes(
+                        f"{reservation.blob_key}/metadata.json",
+                        meta_bytes,
+                        content_type="application/json",
+                    )
 
-                metadata_payload["compressed_size_bytes"] = total_blob_bytes
+                    reservation.encoding_used = outcome.encoding_used
+                    reservation.row_count = outcome.row_count
+                    reservation.compressed_size_bytes = total_blob_bytes
+                    reservation.status = "active"
+                    reservation.last_accessed_at = now
+                    reservation.expires_at = expires_at
+                    db.commit()
+                    db.refresh(reservation)
+                except Exception:
+                    report_row = db.get(ValidationErrorReport, uuid.UUID(report_summary["report_id"]))
+                    if report_row is not None:
+                        self.error_report_service.delete_report(db, report=report_row)
+                    raise
 
                 logger.info(
                     "Dataset validated and activated",
@@ -289,6 +358,8 @@ class DatasetService:
             finally:
                 if staged_gz_path is not None:
                     staged_gz_path.unlink(missing_ok=True)
+                if staged_errors_gz_path is not None:
+                    staged_errors_gz_path.unlink(missing_ok=True)
 
     def list_datasets(self, db: Session, *, user_id: uuid.UUID) -> dict[str, Any]:
         """List active datasets and storage quota usage owned by user_id."""
@@ -363,6 +434,17 @@ class DatasetService:
 
         dataset.status = "pending_delete"
         db.commit()
+
+        linked_reports = list(
+            db.execute(
+                select(ValidationErrorReport).where(
+                    ValidationErrorReport.dataset_id == dataset.dataset_id,
+                    ValidationErrorReport.status == "active",
+                )
+            ).scalars()
+        )
+        for rep in linked_reports:
+            self.error_report_service.delete_report(db, report=rep)
 
         try:
             self.blob_store.delete_prefix(blob_key)
@@ -517,5 +599,10 @@ class DatasetService:
                         stats["staging_files_purged"] += 1
                 except OSError:
                     pass
+
+        report_stats = self.error_report_service.run_cleanup_sweep(
+            db, reconcile_ephemeral=reconcile_ephemeral
+        )
+        stats.update(report_stats)
 
         return stats

@@ -59,11 +59,78 @@ class DatasetDetailResponse(BaseModel):
     peak_rss_mb: float
     row_count: int
     compressed_size_bytes: int
+    error_report_id: uuid.UUID | None = None
     validation_summary: DatasetValidationSummaryOut
     warnings: list[ValidationWarningOut]
     filter_bounds: FilterBoundsOut
     created_at: datetime | str
     expires_at: datetime | str
+
+
+class ValidationErrorItemOut(BaseModel):
+    error_index: int
+    csv_row_number: int
+    excel_row_number: int | None = None
+    column_name: str
+    invalid_value: str
+    error_code: str
+    error_type: str
+    description: str
+    suggested_correction: str
+
+
+class ErrorReportQuotaOut(BaseModel):
+    active_reports: int
+    max_reports: int
+    storage_used_bytes: int
+
+
+class ErrorReportListItemOut(BaseModel):
+    report_id: uuid.UUID
+    dataset_id: uuid.UUID | None = None
+    source_type: str
+    display_name: str
+    validation_status: str
+    validation_incomplete: bool
+    incomplete_reason: str | None = None
+    total_errors: int
+    affected_rows: int
+    compressed_size_bytes: int
+    created_at: datetime
+    expires_at: datetime
+
+
+class ErrorReportListResponse(BaseModel):
+    reports: list[ErrorReportListItemOut]
+    quota: ErrorReportQuotaOut
+
+
+class PaginatedErrorReportResponse(BaseModel):
+    report_id: uuid.UUID
+    dataset_id: uuid.UUID | None = None
+    source_type: str
+    display_name: str
+    validation_status: str
+    validation_incomplete: bool
+    incomplete_reason: str | None = None
+    total_errors: int
+    affected_rows: int
+    errors_by_column: dict[str, int]
+    errors_by_type: dict[str, int]
+    compressed_size_bytes: int
+    page: int
+    page_size: int
+    filtered_total_errors: int
+    total_pages: int
+    created_at: datetime | str
+    expires_at: datetime | str
+    items: list[ValidationErrorItemOut]
+
+
+class ErrorReportDeleteResponse(BaseModel):
+    report_id: uuid.UUID
+    status: str
+    message: str
 
 
 class DatasetListItemOut(BaseModel):

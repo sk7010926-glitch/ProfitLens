@@ -16,6 +16,7 @@ from app.db.models import (
     PendingBlobDeletion,
     RateLimitBucket,
     User,
+    ValidationErrorReport,
 )
 
 __all__ = [
@@ -27,6 +28,7 @@ __all__ = [
     "PendingBlobDeletion",
     "RateLimitBucket",
     "User",
+    "ValidationErrorReport",
     "check_database_ready",
     "create_db_engine",
     "dispose_db_engine",

@@ -32,6 +32,7 @@ from app.db.models import (
     PasswordResetToken,
     PendingBlobDeletion,
     User,
+    ValidationErrorReport,
 )
 from app.services.blob_store import DatasetBlobStore
 from app.services.email_service import EmailService
@@ -671,10 +672,16 @@ class AuthService:
                 DatasetSession.status.in_(("uploading", "active")),
             )
         ).one()
+        report_bytes = db.execute(
+            select(func.coalesce(func.sum(ValidationErrorReport.compressed_size_bytes), 0)).where(
+                ValidationErrorReport.owner_user_id == user_id,
+                ValidationErrorReport.status == "active",
+            )
+        ).scalar_one()
         return {
             "active_datasets": int(row[0] or 0),
             "max_datasets": self.cfg.max_user_datasets,
-            "storage_used_bytes": int(row[1] or 0),
+            "storage_used_bytes": int(row[1] or 0) + int(report_bytes or 0),
             "max_storage_bytes": self.cfg.max_user_storage_mb * 1024 * 1024,
         }
 
@@ -701,7 +708,14 @@ class AuthService:
                 )
             ).scalars()
         )
-        unique_keys = list(dict.fromkeys(k for k in blob_keys if k))
+        report_keys = list(
+            db.execute(
+                select(ValidationErrorReport.blob_key).where(
+                    ValidationErrorReport.owner_user_id == user.id
+                )
+            ).scalars()
+        )
+        unique_keys = list(dict.fromkeys(k for k in (blob_keys + report_keys) if k))
 
         if unique_keys:
             now = datetime.now(timezone.utc)

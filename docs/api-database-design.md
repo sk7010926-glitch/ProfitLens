@@ -43,7 +43,11 @@
 | **Datasets** | `POST` | `/api/datasets/builtin` | `verified_user` + Proxy/CSRF | Load user-owned session of `Sample - Superstore.csv` (`201`, `401`, `403`, `409`, `500`) |
 | **Datasets** | `POST` | `/api/datasets/upload` | `verified_user` + Proxy/CSRF + Rate Limit | Stream, validate, clean & store CSV within tier & quota limits (`201`, `400`, `401`, `403`, `409`, `413`, `422`, `429`) |
 | **Datasets** | `GET` | `/api/datasets/{dataset_id}` | `owned_dataset` | Fetch metadata, quality report & `filter_bounds` (`200`, `401`, `403`, `404`) |
-| **Datasets** | `DELETE` | `/api/datasets/{dataset_id}` | `owned_dataset` + Proxy/CSRF | Mark `pending_delete` & delete owned dataset blob + DB row (`200`, `401`, `403`, `404`) |
+| **Datasets** | `DELETE` | `/api/datasets/{dataset_id}` | `owned_dataset` + Proxy/CSRF | Mark `pending_delete` & delete owned dataset + linked report (`200`, `401`, `403`, `404`) |
+| **Datasets** | `GET` | `/api/datasets/error-reports` | `current_user` | List active validation error reports & quota owned by `current_user` (`200`, `401`) |
+| **Datasets** | `GET` | `/api/datasets/error-reports/{report_id}` | `owned_error_report` + Rate Limit | Fetch grouped error summary + paginated error rows (`50`/page default) (`200`, `401`, `403`, `404`, `429`) |
+| **Datasets** | `GET` | `/api/datasets/error-reports/{report_id}/download` | `owned_error_report` + Rate Limit | Stream complete formula-safe CSV error report (`200`, `401`, `403`, `404`, `429`) |
+| **Datasets** | `DELETE` | `/api/datasets/error-reports/{report_id}` | `owned_error_report` + Proxy/CSRF | Delete owned validation error report & blobs (`200`, `401`, `403`, `404`) |
 | **Analytics** | `POST` | `/api/datasets/{dataset_id}/dashboard` | `owned_dataset` + Proxy/CSRF | Atomic KPI + trends + category/region/state/segment/ship/discount snapshot (`200`, `401`, `403`, `404`, `422`, `503`) |
 | **Analytics** | `POST` | `/api/datasets/{dataset_id}/inspector` | `owned_dataset` + Proxy/CSRF | Server-paginated `loss_lines`, `net_loss_orders`, or `product_groups` (`200`, `401`, `403`, `404`, `422`, `503`) |
 | **Exports** | `POST` | `/api/datasets/{dataset_id}/export/csv` | `owned_dataset` + Proxy/CSRF | Stream formula-safe filtered `.csv` attachment (`200`, `401`, `403`, `404`, `422`) |
@@ -421,6 +425,28 @@ CREATE TABLE rate_limit_buckets (
     window_start TIMESTAMPTZ NOT NULL,
     expires_at TIMESTAMPTZ NOT NULL
 );
+
+-- Alembic 002_validation_error_reports
+CREATE TABLE validation_error_reports (
+    report_id UUID PRIMARY KEY,
+    owner_user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    dataset_id UUID NULL REFERENCES dataset_sessions(dataset_id) ON DELETE SET NULL,
+    source_type VARCHAR(16) NOT NULL CHECK (source_type IN ('builtin', 'upload')),
+    display_name VARCHAR(255) NOT NULL CHECK (length(btrim(display_name)) BETWEEN 1 AND 255),
+    validation_status VARCHAR(16) NOT NULL CHECK (validation_status IN ('PASS', 'WARN', 'FAIL')),
+    validation_incomplete BOOLEAN NOT NULL DEFAULT FALSE,
+    incomplete_reason TEXT NULL,
+    total_errors INTEGER NOT NULL CHECK (total_errors >= 0),
+    affected_rows INTEGER NOT NULL CHECK (affected_rows >= 0),
+    compressed_size_bytes BIGINT NOT NULL DEFAULT 0 CHECK (compressed_size_bytes >= 0),
+    blob_key VARCHAR(512) NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'active'
+        CHECK (status IN ('active', 'pending_delete', 'delete_failed')),
+    retry_count INTEGER NOT NULL DEFAULT 0,
+    next_retry_at TIMESTAMPTZ NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    expires_at TIMESTAMPTZ NOT NULL
+);
 ```
 
 ---
@@ -446,6 +472,8 @@ CREATE TABLE rate_limit_buckets (
 - `CREATE INDEX idx_auth_sessions_user_id ON auth_sessions(user_id);`
 - `CREATE INDEX idx_dataset_sessions_owner_status ON dataset_sessions(owner_user_id, status, last_accessed_at);` (fast quota sums, user listing, and LRU eviction).
 - `CREATE INDEX idx_dataset_sessions_cleanup ON dataset_sessions(status, expires_at, next_retry_at);`
+- `CREATE INDEX idx_val_reports_owner_status ON validation_error_reports(owner_user_id, status, created_at);`
+- `CREATE INDEX idx_val_reports_cleanup ON validation_error_reports(status, expires_at, next_retry_at);`
 - `CREATE INDEX idx_pending_blob_deletions_retry ON pending_blob_deletions(next_retry_at);`
 
 ### Transactions & Atomic Concurrency Controls

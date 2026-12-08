@@ -157,6 +157,9 @@ class Settings:
     auth_idle_ttl_minutes: int = 120
     auth_absolute_ttl_hours: int = 24
     tmp_ttl_minutes: int = 120
+    error_report_ttl_minutes: int = 60
+    max_user_error_reports: int = 10
+    max_validation_errors: int = 100_000
     max_daily_emails: int = 250
     r2_endpoint_url: str = ""
     r2_bucket_name: str = ""
@@ -224,6 +227,15 @@ def load_settings() -> Settings:
         auth_idle_ttl_minutes=_parse_int(os.getenv("AUTH_IDLE_TTL_MINUTES"), 120),
         auth_absolute_ttl_hours=_parse_int(os.getenv("AUTH_ABSOLUTE_TTL_HOURS"), 24),
         tmp_ttl_minutes=_parse_int(os.getenv("TMP_TTL_MINUTES"), 120),
+        error_report_ttl_minutes=_parse_int(
+            os.getenv("ERROR_REPORT_TTL_MINUTES"), 60
+        ),
+        max_user_error_reports=_parse_int(
+            os.getenv("MAX_USER_ERROR_REPORTS"), 10
+        ),
+        max_validation_errors=_parse_int(
+            os.getenv("MAX_VALIDATION_ERRORS"), 100_000
+        ),
         max_daily_emails=_parse_int(
             os.getenv("MAX_DAILY_EMAILS"), default_daily_emails
         ),

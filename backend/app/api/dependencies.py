@@ -15,10 +15,11 @@ from app.core.exceptions import (
 from app.core.logging import get_logger
 from app.core.security import extract_client_ip
 from app.db.database import get_db
-from app.db.models import AuthSession, DatasetSession, User
+from app.db.models import AuthSession, DatasetSession, User, ValidationErrorReport
 from app.services.auth_service import SESSION_COOKIE_NAME, AuthService
 from app.services.blob_store import DatasetBlobStore
 from app.services.dataset_service import DatasetService
+from app.services.error_report_service import ErrorReportService
 
 logger = get_logger("profitlens.authz")
 
@@ -46,6 +47,11 @@ def get_auth_service(request: Request) -> AuthService:
 def get_dataset_service(request: Request) -> DatasetService:
     """Return DatasetService bound to application state."""
     return request.app.state.dataset_service
+
+
+def get_error_report_service(request: Request) -> ErrorReportService:
+    """Return ErrorReportService bound to application state."""
+    return request.app.state.error_report_service
 
 
 def get_client_ip(request: Request) -> str:
@@ -131,6 +137,39 @@ def require_owned_dataset(
     return dataset
 
 
+def require_owned_error_report(
+    report_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ValidationErrorReport:
+    """Enforce server-side ownership on validation error reports (403 IDOR, 404 missing)."""
+    report = db.get(ValidationErrorReport, report_id)
+    if report is None:
+        raise NotFoundError(
+            code="REPORT_NOT_FOUND",
+            message="Validation error report was not found or has expired.",
+        )
+    if report.owner_user_id != current_user.id:
+        logger.warning(
+            "Cross-user validation error report access denied",
+            extra={
+                "event": "FORBIDDEN_ACCESS",
+                "user_id": str(current_user.id),
+                "report_id": str(report_id),
+            },
+        )
+        raise ForbiddenError(
+            code="DATASET_ACCESS_DENIED",
+            message="You do not have permission to access this validation error report.",
+        )
+    if report.status != "active":
+        raise NotFoundError(
+            code="REPORT_NOT_FOUND",
+            message="Validation error report is no longer active.",
+        )
+    return report
+
+
 __all__ = [
     "get_app_settings",
     "get_auth_service",
@@ -141,7 +180,9 @@ __all__ = [
     "get_current_user",
     "get_dataset_service",
     "get_db",
+    "get_error_report_service",
     "get_optional_user",
     "require_owned_dataset",
+    "require_owned_error_report",
     "require_verified_user",
 ]

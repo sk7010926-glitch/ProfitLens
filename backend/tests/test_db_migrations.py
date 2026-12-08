@@ -36,6 +36,7 @@ EXPECTED_MVP_TABLES = {
     "dataset_sessions",
     "pending_blob_deletions",
     "rate_limit_buckets",
+    "validation_error_reports",
 }
 
 DEFERRED_MFA_TABLES = {"user_totp", "totp_recovery_codes", "mfa_challenges"}
@@ -118,6 +119,13 @@ def test_alembic_upgrade_downgrade_and_schema_parity(migrated_test_db) -> None:
         idx["name"] for idx in inspector.get_indexes("pending_blob_deletions")
     }
     assert "idx_pending_blob_deletions_retry" in pending_indexes
+
+    report_indexes = {
+        idx["name"] for idx in inspector.get_indexes("validation_error_reports")
+    }
+    assert {"idx_val_reports_owner_status", "idx_val_reports_cleanup"}.issubset(
+        report_indexes
+    )
 
     with engine.connect() as conn:
         mc = MigrationContext.configure(conn)

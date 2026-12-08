@@ -2,8 +2,9 @@
 
 import uuid
 
-from fastapi import APIRouter, Depends, File, UploadFile, status
+from fastapi import APIRouter, Depends, File, Query, UploadFile, status
 from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import (
@@ -11,18 +12,24 @@ from app.api.dependencies import (
     get_current_user,
     get_dataset_service,
     get_db,
+    get_error_report_service,
     require_owned_dataset,
+    require_owned_error_report,
     require_verified_user,
 )
 from app.api.schemas.datasets import (
     DatasetDeleteResponse,
     DatasetDetailResponse,
     DatasetListResponse,
+    ErrorReportDeleteResponse,
+    ErrorReportListResponse,
+    PaginatedErrorReportResponse,
 )
 from app.core.config import Settings
 from app.core.exceptions import NotFoundError
-from app.db.models import DatasetSession, User
+from app.db.models import DatasetSession, User, ValidationErrorReport
 from app.services.dataset_service import DatasetService
+from app.services.error_report_service import ErrorReportService
 from app.services.validation_service import validate_file_gate
 
 router = APIRouter(prefix="/api/datasets", tags=["datasets"])
@@ -129,6 +136,84 @@ async def upload_dataset(
     finally:
         await file.close()
         staged_raw.unlink(missing_ok=True)
+
+
+@router.get("/error-reports", response_model=ErrorReportListResponse)
+def list_error_reports(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    error_report_service: ErrorReportService = Depends(get_error_report_service),
+) -> ErrorReportListResponse:
+    """List active validation error reports owned by current_user."""
+    payload = error_report_service.list_reports(db, user_id=current_user.id)
+    return ErrorReportListResponse(**payload)
+
+
+@router.get(
+    "/error-reports/{report_id}",
+    response_model=PaginatedErrorReportResponse,
+)
+def get_error_report(
+    page: int = Query(default=1, ge=1, le=10_000),
+    page_size: int = Query(default=50, ge=1, le=100),
+    column: str | None = Query(default=None, max_length=64),
+    error_type: str | None = Query(default=None, max_length=64),
+    report: ValidationErrorReport = Depends(require_owned_error_report),
+    db: Session = Depends(get_db),
+    error_report_service: ErrorReportService = Depends(get_error_report_service),
+) -> PaginatedErrorReportResponse:
+    """Return summary counts and paginated validation errors (50/page default)."""
+    payload = error_report_service.get_paginated_report(
+        db,
+        report=report,
+        page=page,
+        page_size=page_size,
+        column=column,
+        error_type=error_type,
+    )
+    return PaginatedErrorReportResponse(**payload)
+
+
+@router.get("/error-reports/{report_id}/download")
+def download_error_report_csv(
+    report: ValidationErrorReport = Depends(require_owned_error_report),
+    db: Session = Depends(get_db),
+    error_report_service: ErrorReportService = Depends(get_error_report_service),
+) -> StreamingResponse:
+    """Stream complete formula-safe CSV validation error report."""
+    stream = error_report_service.stream_report_csv(db, report=report)
+    filename = f"validation_error_report_{report.report_id}.csv"
+    return StreamingResponse(
+        stream,
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+@router.delete(
+    "/error-reports/{report_id}",
+    response_model=ErrorReportDeleteResponse,
+)
+def delete_error_report(
+    report: ValidationErrorReport = Depends(require_owned_error_report),
+    db: Session = Depends(get_db),
+    error_report_service: ErrorReportService = Depends(get_error_report_service),
+) -> ErrorReportDeleteResponse:
+    """Safely delete an owned validation error report and its stored blobs."""
+    report_id = report.report_id
+    outcome = error_report_service.delete_report(db, report=report)
+    return ErrorReportDeleteResponse(
+        report_id=report_id,
+        status=outcome,
+        message=(
+            "Validation error report deleted successfully."
+            if outcome == "deleted"
+            else "Validation error report marked for removal; blob cleanup scheduled for retry."
+        ),
+    )
 
 
 @router.get("/{dataset_id}", response_model=DatasetDetailResponse)

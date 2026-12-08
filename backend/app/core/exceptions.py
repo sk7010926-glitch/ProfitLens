@@ -22,6 +22,7 @@ class AppError(Exception):
         message: str,
         details: list[dict[str, Any]] | dict[str, Any] | None = None,
         headers: dict[str, str] | None = None,
+        extra_payload: dict[str, Any] | None = None,
     ) -> None:
         super().__init__(message)
         self.status_code = status_code
@@ -29,6 +30,7 @@ class AppError(Exception):
         self.message = message
         self.details = details if details is not None else []
         self.headers = headers or {}
+        self.extra_payload = extra_payload
 
 
 class BadRequestError(AppError):
@@ -88,8 +90,20 @@ class PayloadTooLargeError(AppError):
 class ValidationAppError(AppError):
     """422 error for semantic or CSV validation failures."""
 
-    def __init__(self, code: str = "VALIDATION_ERROR", message: str = "Validation failed.", details: Any = None) -> None:
-        super().__init__(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, code=code, message=message, details=details)
+    def __init__(
+        self,
+        code: str = "VALIDATION_ERROR",
+        message: str = "Validation failed.",
+        details: Any = None,
+        extra_payload: dict[str, Any] | None = None,
+    ) -> None:
+        super().__init__(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            code=code,
+            message=message,
+            details=details,
+            extra_payload=extra_payload,
+        )
 
 
 class RateLimitExceededError(AppError):
@@ -143,14 +157,18 @@ def build_error_payload(
     message: str,
     details: Any = None,
     request_id: str | None = None,
+    extra_payload: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Build standard ERR-01 JSON error envelope."""
-    return {
+    payload: dict[str, Any] = {
         "code": code,
         "message": message,
         "details": details if details is not None else [],
         "request_id": request_id or get_request_id(),
     }
+    if extra_payload:
+        payload.update(extra_payload)
+    return payload
 
 
 def _http_code_from_status(status_code: int) -> str:
@@ -182,6 +200,7 @@ def register_exception_handlers(app: FastAPI) -> None:
                 code=exc.code,
                 message=exc.message,
                 details=exc.details,
+                extra_payload=exc.extra_payload,
             ),
         )
         if getattr(exc, "clear_session_cookie", False) and hasattr(

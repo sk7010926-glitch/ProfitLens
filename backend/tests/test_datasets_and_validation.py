@@ -364,15 +364,15 @@ def test_file_gate_and_critical_validation_failures_no_orphans_tc_val_02_03(
     assert r_crit.json()["code"] == "VALIDATION_FAILED"
     assert len(r_crit.json()["details"]) >= 4
 
-    # Zero leftover DB rows or stored blobs after all rejected uploads
+    # Zero leftover dataset rows or dataset blobs after rejected uploads (error reports remain downloadable)
     with Session(engine) as db:
         assert db.execute(select(DatasetSession)).scalars().all() == []
-    blob_files = [
+    dataset_blob_files = [
         p
-        for p in (tmp_path / "tight" / "blobs").rglob("*")
+        for p in (tmp_path / "tight" / "blobs" / "datasets").rglob("*")
         if p.is_file()
-    ]
-    assert blob_files == []
+    ] if (tmp_path / "tight" / "blobs" / "datasets").exists() else []
+    assert dataset_blob_files == []
 
 
 def test_non_critical_warnings_retained_tc_val_04_06(pg_dataset_env) -> None:

@@ -179,6 +179,9 @@ flowchart TD
 |                                                                                   |
 | VALIDATION & DATA QUALITY SUMMARY        Status: [WARN - Loaded with Notices]     |
 | Encoding Detected: [encoding] | Rows: [N] | Columns: 21 | Parse Time: [X ms]      |
+| *(On FAIL `422`: displays total errors, affected rows, column/type groupings,      |
+|   incomplete-scan banner if applicable, 50/page paginated error table with CSV    |
+|   vs. Excel row numbers & suggested fixes, and [Download Full Error Report CSV])* |
 | +-------------------------------------------------------------------------------+ |
 | | Non-Critical Warnings & Safe Cleaning Applied                                 | |
 | | - Postal codes zero-padded (4 -> 5 digits): [count] rows                      | |

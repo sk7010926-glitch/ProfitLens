@@ -13,6 +13,7 @@ from app.services.email_service import (
     EmailService,
     create_email_service,
 )
+from app.services.error_report_service import ErrorReportService
 from app.services.validation_service import ValidationOutcome, validate_and_stage_csv
 
 __all__ = [
@@ -21,6 +22,7 @@ __all__ = [
     "DatasetBlobStore",
     "DatasetService",
     "EmailService",
+    "ErrorReportService",
     "LocalDiskBlobStore",
     "R2BlobStore",
     "ValidationOutcome",
