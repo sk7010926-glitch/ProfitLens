@@ -35,6 +35,7 @@ export function DatasetProvider({ children }) {
   const listSeqRef = useRef(0);
   const detailSeqRef = useRef(0);
   const reportSeqRef = useRef(0);
+  const listAbortRef = useRef(null);
   const detailAbortRef = useRef(null);
   const reportAbortRef = useRef(null);
   const ingestAbortRef = useRef(null);
@@ -43,6 +44,7 @@ export function DatasetProvider({ children }) {
     listSeqRef.current += 1;
     detailSeqRef.current += 1;
     reportSeqRef.current += 1;
+    listAbortRef.current?.abort();
     detailAbortRef.current?.abort();
     reportAbortRef.current?.abort();
     ingestAbortRef.current?.abort();
@@ -64,12 +66,15 @@ export function DatasetProvider({ children }) {
 
   const refreshLists = useCallback(async () => {
     if (!isAuthenticated) return;
+    listAbortRef.current?.abort();
+    const controller = new AbortController();
+    listAbortRef.current = controller;
     const seq = ++listSeqRef.current;
     setLoadingWorkspace(true);
     try {
       const [dsData, repData] = await Promise.all([
-        datasetApi.listDatasets(),
-        errorReportApi.listErrorReports(),
+        datasetApi.listDatasets(controller.signal),
+        errorReportApi.listErrorReports(controller.signal),
       ]);
       if (seq !== listSeqRef.current) return;
       setDatasets(dsData?.datasets || []);
@@ -77,7 +82,7 @@ export function DatasetProvider({ children }) {
       setErrorReports(repData?.reports || []);
       setErrorReportQuota(repData?.quota || null);
     } catch (err) {
-      if (seq !== listSeqRef.current) return;
+      if (err?.name === "AbortError" || seq !== listSeqRef.current) return;
       setWorkspaceError(err);
     } finally {
       if (seq === listSeqRef.current) {
@@ -93,6 +98,7 @@ export function DatasetProvider({ children }) {
     }
     refreshLists();
     return () => {
+      listAbortRef.current?.abort();
       detailAbortRef.current?.abort();
       reportAbortRef.current?.abort();
     };

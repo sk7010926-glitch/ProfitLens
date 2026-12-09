@@ -567,4 +567,34 @@ describe("Dataset hub, validation error reporting, cleaning summary & downloads"
     fireEvent.click(screen.getByRole("button", { name: /Load Built-In Superstore Dataset/i }));
     expect(await screen.findByText("2 Rows Deleted")).toBeInTheDocument();
   }, 15000);
+
+  it("handles unavailable /api/health upload configuration without hardcoded 25 MB limit", async () => {
+    const fetchMock = vi.fn((url) => {
+      if (url === "/api/health") return Promise.reject(new Error("Health unavailable"));
+      if (url === "/api/auth/me") return jsonResponse(VERIFIED_ME);
+      if (url === "/api/datasets") return jsonResponse({ datasets: [], quota: VERIFIED_ME.quota });
+      if (url === "/api/datasets/error-reports") return jsonResponse({ reports: [] });
+      if (url === "/api/datasets/upload") {
+        return jsonResponse({ code: "PAYLOAD_TOO_LARGE", message: "Exceeds server limit." }, 413);
+      }
+      return jsonResponse({});
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { container } = render(
+      <MemoryRouter initialEntries={["/dataset"]}>
+        <ProfitLensRoutes />
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText(/Server-enforced size limit/i)).toBeInTheDocument();
+    expect(screen.queryByText(/25 MB/i)).not.toBeInTheDocument();
+
+    const fileInput = container.querySelector('input[type="file"]');
+    const largeCsv = new File(["Order ID,Sales\n1,10"], "large.csv", { type: "text/csv" });
+    Object.defineProperty(largeCsv, "size", { value: 30 * 1024 * 1024 });
+    fireEvent.change(fileInput, { target: { files: [largeCsv] } });
+    fireEvent.click(screen.getByRole("button", { name: /Upload & Validate CSV/i }));
+    expect(await screen.findByText(/File Too Large/i)).toBeInTheDocument();
+  }, 15000);
 });

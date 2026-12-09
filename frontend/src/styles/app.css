@@ -149,7 +149,8 @@ a:hover {
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  flex-shrink: 0;
 }
 
 .pl-active-dataset-pill {
@@ -162,10 +163,13 @@ a:hover {
   border: 1px solid var(--border-subtle);
   font-size: var(--text-xs);
   color: var(--text-primary);
-  max-width: 280px;
+  max-width: 360px;
+  white-space: nowrap;
 }
 
 .pl-active-dataset-name {
+  max-width: 140px;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -786,15 +790,6 @@ a:hover {
 
 /* Responsive Breakpoints: Tablet (<= 1024px) & Mobile (< 768px) */
 @media (max-width: 1024px) {
-  .pl-grid-4 {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .pl-grid-3 {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 767px) {
   .pl-nav,
   .pl-header-status {
     display: none;
@@ -812,6 +807,15 @@ a:hover {
     gap: var(--space-3);
   }
 
+  .pl-grid-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .pl-grid-3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 767px) {
   .pl-grid-2,
   .pl-grid-3,
   .pl-grid-4 {
