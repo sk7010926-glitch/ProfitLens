@@ -26,7 +26,7 @@
 
 | Domain | Method | Path | Auth & Guard | Purpose & Status Codes |
 | :--- | :--- | :--- | :--- | :--- |
-| **System** | `GET` | `/api/health` | Public | Fast liveness check (no DB/storage I/O) (`200`) |
+| **System** | `GET` | `/api/health` | Public | Fast liveness & runtime `max_upload_size_mb` check (no DB/storage I/O) (`200`) |
 | **System** | `GET` | `/api/ready` | Public | PostgreSQL (`SELECT 1`) + blob-store readiness probe (`200`, `503`) |
 | **Auth** | `POST` | `/api/auth/register` | Public + Proxy/CSRF + Rate Limit | Register (`email_verified=false`), queue `24h` verify email (`201`, `403`, `409`, `422`, `429`) |
 | **Auth** | `POST` | `/api/auth/verify-email` | Public + Proxy/CSRF | Consume `24h` single-use verification token via `POST` (`200`, `400`, `403`) |

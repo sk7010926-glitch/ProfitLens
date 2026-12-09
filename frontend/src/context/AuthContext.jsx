@@ -9,6 +9,7 @@ export function AuthProvider({ children }) {
   const { resetFilters } = useFilters();
   const [user, setUser] = useState(null);
   const [quota, setQuota] = useState(null);
+  const [maxUploadSizeMb, setMaxUploadSizeMb] = useState(null);
   const [authStatus, setAuthStatus] = useState("loading"); // loading | authenticated | unauthenticated
   const [sessionNotice, setSessionNotice] = useState("");
   const [wakingServer, setWakingServer] = useState(false);
@@ -73,8 +74,21 @@ export function AuthProvider({ children }) {
   }, [clearLocalSessionState]);
 
   useEffect(() => {
+    const healthController = new AbortController();
+    authApi
+      .fetchHealth(healthController.signal)
+      .then((data) => {
+        if (typeof data?.max_upload_size_mb === "number" && data.max_upload_size_mb > 0) {
+          setMaxUploadSizeMb(data.max_upload_size_mb);
+        }
+      })
+      .catch(() => {
+        // Safely fall back to backend-only upload-size enforcement when /health is unreachable
+      });
+
     refreshMe();
     return () => {
+      healthController.abort();
       if (bootAbortRef.current) {
         bootAbortRef.current.abort();
       }
@@ -164,6 +178,7 @@ export function AuthProvider({ children }) {
       value={{
         user,
         quota,
+        maxUploadSizeMb,
         authStatus,
         isAuthenticated: authStatus === "authenticated" && Boolean(user),
         sessionNotice,

@@ -28,11 +28,17 @@ export default function DataCleaningSummaryPanel({ dataset }) {
     }
   }
 
+  const deletedRows = ba.rows_deleted ?? 0;
+
   return (
     <Card
       title="Data Cleaning Summary (Non-Destructive)"
       subtitle="Original uploaded and built-in dataset files remain completely unchanged."
-      headerRight={<Badge tone="pass">0 Rows Deleted</Badge>}
+      headerRight={
+        <Badge tone={deletedRows === 0 ? "pass" : "warn"}>
+          {formatNumber(deletedRows)} Rows Deleted
+        </Badge>
+      }
     >
       <div className="pl-stack-md">
         <Alert tone="info">

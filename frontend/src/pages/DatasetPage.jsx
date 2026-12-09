@@ -10,7 +10,7 @@ import { useAuth } from "../context/AuthContext.jsx";
 import { useDataset } from "../context/DatasetContext.jsx";
 
 export default function DatasetPage() {
-  const { user } = useAuth();
+  const { user, maxUploadSizeMb } = useAuth();
   const {
     datasets,
     activeDataset,
@@ -129,6 +129,7 @@ export default function DatasetPage() {
       <DatasetLoaderPanel
         emailVerified={Boolean(user?.email_verified)}
         ingesting={ingesting}
+        maxUploadSizeMb={maxUploadSizeMb}
         onLoadBuiltin={loadBuiltin}
         onUploadFile={uploadCsv}
       />

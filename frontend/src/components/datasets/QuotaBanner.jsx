@@ -61,7 +61,7 @@ export default function QuotaBanner({ errorReportQuota }) {
       )}
 
       {quota && (
-        <Card className="pl-card-compact">
+        <Card>
           <div className="pl-row-between">
             <div className="pl-row-wrap" style={{ gap: 12 }}>
               <span className="pl-small">

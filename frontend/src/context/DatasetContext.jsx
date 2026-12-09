@@ -197,28 +197,37 @@ export function DatasetProvider({ children }) {
   const loadBuiltin = useCallback(async () => {
     if (ingesting) return null;
     ingestAbortRef.current?.abort();
+    detailAbortRef.current?.abort();
+    reportAbortRef.current?.abort();
     const controller = new AbortController();
     ingestAbortRef.current = controller;
+    const seq = ++detailSeqRef.current;
+    const rSeq = ++reportSeqRef.current;
 
     setIngesting(true);
+    setLoadingDetail(false);
+    setLoadingReport(false);
     setWorkspaceError(null);
     setDatasetRecoveryNotice("");
     setReportError(null);
 
     try {
       const detail = await datasetApi.loadBuiltinDataset(controller.signal);
+      if (seq !== detailSeqRef.current || rSeq !== reportSeqRef.current) return null;
       setActiveDataset(detail);
       setActiveErrorReport(null);
       resetFilters();
       await refreshLists();
       return detail;
     } catch (err) {
-      if (err?.name !== "AbortError") {
+      if (err?.name !== "AbortError" && seq === detailSeqRef.current) {
         setWorkspaceError(err);
       }
       return null;
     } finally {
-      setIngesting(false);
+      if (seq === detailSeqRef.current) {
+        setIngesting(false);
+      }
     }
   }, [ingesting, refreshLists, resetFilters]);
 
@@ -226,23 +235,30 @@ export function DatasetProvider({ children }) {
     async (file) => {
       if (ingesting || !file) return null;
       ingestAbortRef.current?.abort();
+      detailAbortRef.current?.abort();
+      reportAbortRef.current?.abort();
       const controller = new AbortController();
       ingestAbortRef.current = controller;
+      const seq = ++detailSeqRef.current;
+      const rSeq = ++reportSeqRef.current;
 
       setIngesting(true);
+      setLoadingDetail(false);
+      setLoadingReport(false);
       setWorkspaceError(null);
       setDatasetRecoveryNotice("");
       setReportError(null);
 
       try {
         const detail = await datasetApi.uploadDatasetFile(file, controller.signal);
+        if (seq !== detailSeqRef.current || rSeq !== reportSeqRef.current) return null;
         setActiveDataset(detail);
         setActiveErrorReport(null);
         resetFilters();
         await refreshLists();
         return detail;
       } catch (err) {
-        if (err?.name === "AbortError") return null;
+        if (err?.name === "AbortError" || seq !== detailSeqRef.current) return null;
         setWorkspaceError(err);
         if (err?.errorReport?.report_id) {
           await refreshLists();
@@ -255,7 +271,9 @@ export function DatasetProvider({ children }) {
         }
         return null;
       } finally {
-        setIngesting(false);
+        if (seq === detailSeqRef.current) {
+          setIngesting(false);
+        }
       }
     },
     [fetchErrorReportPage, ingesting, refreshLists, resetFilters]
@@ -263,6 +281,8 @@ export function DatasetProvider({ children }) {
 
   const removeDataset = useCallback(
     async (datasetId) => {
+      detailSeqRef.current += 1;
+      detailAbortRef.current?.abort();
       setWorkspaceError(null);
       try {
         const res = await datasetApi.deleteDataset(datasetId);

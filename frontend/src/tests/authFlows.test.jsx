@@ -201,4 +201,159 @@ describe("Auth flows, ProtectedRoute, verify-email POST gate & 401 expiry", () =
     });
     expect(screen.getByText(/Your session has expired/i)).toBeInTheDocument();
   });
+
+  it("syncs resendEmail on delayed /api/auth/me without overwriting manually entered email (DEF-03)", async () => {
+    let resolveMe;
+    const mePromise = new Promise((resolve) => {
+      resolveMe = resolve;
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url) => {
+        if (url === "/api/auth/me") return mePromise;
+        if (url === "/api/auth/health") return jsonResponse({ status: "ok" });
+        return jsonResponse({});
+      })
+    );
+
+    // 1. Delayed auth resolution populates empty resendEmail automatically
+    const { unmount } = render(
+      <MemoryRouter initialEntries={["/verify-email"]}>
+        <ProfitLensRoutes />
+      </MemoryRouter>
+    );
+    const emailInput1 = await screen.findByLabelText(/Need a new verification link/i);
+    expect(emailInput1).toHaveValue("");
+
+    resolveMe({
+      ok: true,
+      status: 200,
+      headers: new Headers(),
+      text: () =>
+        Promise.resolve(
+          JSON.stringify({
+            user: { id: "u1", email: "delayed@example.com", full_name: "Delayed User", email_verified: false },
+            quota: {},
+          })
+        ),
+    });
+
+    await waitFor(() => {
+      expect(screen.getByLabelText(/Need a new verification link/i)).toHaveValue("delayed@example.com");
+    });
+    unmount();
+
+    // 2. Manual typing before delayed /me resolves is preserved cleanly
+    let resolveMe2;
+    const mePromise2 = new Promise((resolve) => {
+      resolveMe2 = resolve;
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url) => {
+        if (url === "/api/auth/me") return mePromise2;
+        return jsonResponse({});
+      })
+    );
+    render(
+      <MemoryRouter initialEntries={["/verify-email"]}>
+        <ProfitLensRoutes />
+      </MemoryRouter>
+    );
+    const emailInput2 = await screen.findByLabelText(/Need a new verification link/i);
+    fireEvent.change(emailInput2, { target: { value: "manual@example.com" } });
+
+    resolveMe2({
+      ok: true,
+      status: 200,
+      headers: new Headers(),
+      text: () =>
+        Promise.resolve(
+          JSON.stringify({
+            user: { id: "u1", email: "delayed@example.com", full_name: "Delayed User", email_verified: false },
+            quota: {},
+          })
+        ),
+    });
+
+    await waitFor(() => {
+      expect(screen.getByLabelText(/Need a new verification link/i)).toHaveValue("manual@example.com");
+    });
+  });
+
+  it("tests ResetPasswordPage success/failure, ForgotPasswordPage error, and Logout click (DEF-05)", async () => {
+    const fetchMock = vi.fn((url, init) => {
+      if (url === "/api/auth/me") {
+        return jsonResponse({ code: "AUTH_REQUIRED", message: "Auth required" }, 401);
+      }
+      if (url === "/api/auth/forgot-password") {
+        return jsonResponse({ code: "RATE_LIMIT_EXCEEDED", message: "Too many email requests." }, 429);
+      }
+      if (url === "/api/auth/reset-password") {
+        const parsed = JSON.parse(init.body);
+        if (parsed.token === "bad-token") {
+          return jsonResponse({ code: "BAD_REQUEST", message: "Reset token is invalid or expired." }, 400);
+        }
+        return jsonResponse({ message: "Password reset complete. Please sign in." });
+      }
+      return jsonResponse({});
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    // Forgot-password rate-limit error
+    const r1 = render(
+      <MemoryRouter initialEntries={["/forgot-password"]}>
+        <ProfitLensRoutes />
+      </MemoryRouter>
+    );
+    fireEvent.change(await screen.findByLabelText(/Account email/i), {
+      target: { value: "user@example.com" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Send Reset Instructions/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Too many email requests/i);
+    r1.unmount();
+
+    // Reset-password failed token then valid token
+    const r2 = render(
+      <MemoryRouter initialEntries={["/reset-password?token=bad-token"]}>
+        <ProfitLensRoutes />
+      </MemoryRouter>
+    );
+    fireEvent.change(await screen.findByLabelText(/^New passphrase$/i), {
+      target: { value: "silver mountain harbor pine" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Reset Passphrase/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Reset token is invalid or expired/i);
+
+    fireEvent.change(screen.getByLabelText(/Reset token/i), { target: { value: "good-token-123" } });
+    fireEvent.click(screen.getByRole("button", { name: /Reset Passphrase/i }));
+    expect(await screen.findByText(/Password reset complete\. Please sign in\./i)).toBeInTheDocument();
+    r2.unmount();
+
+    // Logout button clears state cleanly & navigates to /login
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url, init) => {
+        if (url === "/api/auth/me") {
+          return jsonResponse({
+            user: { id: "u1", email: "user@example.com", full_name: "Analyst", email_verified: true, created_at: "2026-12-08T10:00:00Z" },
+            quota: { active_datasets: 0, max_datasets: 3, storage_used_bytes: 0, max_storage_bytes: 52428800 },
+          });
+        }
+        if (url === "/api/auth/logout") {
+          expect(init.method).toBe("POST");
+          return jsonResponse({ message: "Signed out successfully." });
+        }
+        return jsonResponse({ datasets: [], reports: [], quota: { active_datasets: 0, max_datasets: 3, storage_used_bytes: 0, max_storage_bytes: 52428800, active_reports: 0, max_reports: 10 } });
+      })
+    );
+    render(
+      <MemoryRouter initialEntries={["/dataset"]}>
+        <ProfitLensRoutes />
+      </MemoryRouter>
+    );
+    const logoutButtons = await screen.findAllByRole("button", { name: "Logout" });
+    fireEvent.click(logoutButtons[0]);
+    expect(await screen.findByRole("heading", { name: /Sign in to ProfitLens/i })).toBeInTheDocument();
+  }, 15000);
 });

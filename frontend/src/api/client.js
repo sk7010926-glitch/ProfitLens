@@ -1,5 +1,4 @@
 export const API_BASE = import.meta.env.VITE_API_BASE_URL || "/api";
-export const MAX_UPLOAD_SIZE_MB = Number(import.meta.env.VITE_MAX_UPLOAD_SIZE_MB || 25);
 
 const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 const CLIENT_CSRF_HEADER = "X-ProfitLens-Client";
@@ -57,7 +56,7 @@ function friendlyMessageForStatus(status, fallback) {
     case 409:
       return "This action conflicts with your current workspace or quota limits.";
     case 413:
-      return `Uploaded file exceeds the ${MAX_UPLOAD_SIZE_MB} MB limit.`;
+      return "Uploaded file exceeds the maximum allowed upload size.";
     case 422:
       return "Validation failed. Please review the highlighted errors.";
     case 429:

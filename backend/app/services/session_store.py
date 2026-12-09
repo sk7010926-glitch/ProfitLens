@@ -79,14 +79,18 @@ class SessionStore:
                     encoding="utf-8",
                     dtype=_REHYDRATE_DTYPES,
                     keep_default_na=False,
+                    low_memory=False,
                 )
 
         # Normalize optional/typed columns cleanly after zero-NA CSV load
-        df["Order Date"] = pd.to_datetime(df["Order Date"], format="%Y-%m-%d", errors="raise")
+        df["Order Date"] = pd.to_datetime(
+            df["Order Date"], format="%Y-%m-%d", errors="raise", cache=True
+        )
         df["Ship Date"] = pd.to_datetime(
-            df["Ship Date"].replace("", pd.NA),
+            df["Ship Date"],
             format="%Y-%m-%d",
             errors="coerce",
+            cache=True,
         )
         df["shipping_lead_time_days"] = pd.to_numeric(
             df["shipping_lead_time_days"], errors="coerce"

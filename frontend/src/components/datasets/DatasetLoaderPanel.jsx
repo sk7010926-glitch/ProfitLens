@@ -1,10 +1,10 @@
 import { useId, useRef, useState } from "react";
-import { MAX_UPLOAD_SIZE_MB } from "../../api/client.js";
 import { Alert, Badge, Button, Card } from "../ui/index.js";
 
 export default function DatasetLoaderPanel({
   emailVerified,
   ingesting,
+  maxUploadSizeMb = null,
   onLoadBuiltin,
   onUploadFile,
 }) {
@@ -31,13 +31,15 @@ export default function DatasetLoaderPanel({
       setSelectedFile(null);
       return false;
     }
-    const maxBytes = MAX_UPLOAD_SIZE_MB * 1024 * 1024;
-    if (file.size > maxBytes) {
-      setClientGateError(
-        `File exceeds the maximum upload size of ${MAX_UPLOAD_SIZE_MB} MB.`
-      );
-      setSelectedFile(null);
-      return false;
+    if (maxUploadSizeMb != null && maxUploadSizeMb > 0) {
+      const maxBytes = maxUploadSizeMb * 1024 * 1024;
+      if (file.size > maxBytes) {
+        setClientGateError(
+          `File exceeds the maximum upload size of ${maxUploadSizeMb} MB.`
+        );
+        setSelectedFile(null);
+        return false;
+      }
     }
     setSelectedFile(file);
     return true;
@@ -93,12 +95,18 @@ export default function DatasetLoaderPanel({
 
       <Card
         title="Upload Custom Retail CSV"
-        subtitle={`Max size: ${MAX_UPLOAD_SIZE_MB} MB | UTF-8, UTF-8-SIG, or cp1252`}
+        subtitle={
+          maxUploadSizeMb != null
+            ? `Max size: ${maxUploadSizeMb} MB | UTF-8, UTF-8-SIG, or cp1252`
+            : "Server-enforced size limit | UTF-8, UTF-8-SIG, or cp1252"
+        }
         headerRight={<Badge tone="neutral">21 Required Columns</Badge>}
       >
         <div className="pl-stack-md">
           <div
             className={`pl-dropzone ${dragOver ? "drag-over" : ""}`}
+            role="region"
+            aria-label="CSV file upload dropzone"
             onDragOver={(e) => {
               e.preventDefault();
               if (emailVerified && !ingesting) setDragOver(true);
@@ -111,6 +119,7 @@ export default function DatasetLoaderPanel({
               ref={fileInputRef}
               type="file"
               accept=".csv,text/csv"
+              aria-label="Choose CSV file to upload"
               onChange={handleFileSelect}
               disabled={!emailVerified || ingesting}
               style={{ display: "none" }}
@@ -121,23 +130,14 @@ export default function DatasetLoaderPanel({
                 Drag &amp; drop a <span className="mono">.csv</span> file here, or choose from your
                 computer
               </p>
-              <label htmlFor={fileInputId}>
-                <span
-                  className={`pl-btn pl-btn-secondary pl-btn-sm ${
-                    !emailVerified || ingesting ? "disabled" : ""
-                  }`}
-                  role="button"
-                  tabIndex={emailVerified && !ingesting ? 0 : -1}
-                  onKeyDown={(e) => {
-                    if ((e.key === "Enter" || e.key === " ") && emailVerified && !ingesting) {
-                      e.preventDefault();
-                      fileInputRef.current?.click();
-                    }
-                  }}
-                >
-                  Browse CSV File
-                </span>
-              </label>
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={!emailVerified || ingesting}
+                onClick={() => fileInputRef.current?.click()}
+              >
+                Browse CSV File
+              </Button>
 
               {selectedFile && (
                 <p className="pl-small" style={{ margin: "4px 0 0" }}>

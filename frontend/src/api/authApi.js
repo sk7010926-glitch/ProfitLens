@@ -1,5 +1,9 @@
 import { apiRequest } from "./client.js";
 
+export function fetchHealth(signal) {
+  return apiRequest("/health", { method: "GET", signal, suppressAuthRedirect: true });
+}
+
 export function fetchMe(signal) {
   return apiRequest("/auth/me", { method: "GET", signal, suppressAuthRedirect: true });
 }

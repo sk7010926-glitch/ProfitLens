@@ -301,11 +301,28 @@ describe("Dataset hub, validation error reporting, cleaning summary & downloads"
     expect(await screen.findByText(/\[REDACTED\]/i)).toBeInTheDocument();
     expect(screen.getByText("N/A")).toBeInTheDocument();
 
-    // Filter by Column "Sales"
+    // Filter by Column "Sales", Error Type chip, and switch Page Size (25)
     fireEvent.click(screen.getByRole("button", { name: /Sales.*\(35\)/i }));
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
         expect.stringContaining("column=Sales"),
+        expect.anything()
+      );
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /invalid_date.*\(20\)/i }));
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringContaining("error_type=invalid_date"),
+        expect.anything()
+      );
+    });
+
+    const pageSizeSelect = screen.getByLabelText("Rows per page");
+    fireEvent.change(pageSizeSelect, { target: { value: "25" } });
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringContaining("page_size=25"),
         expect.anything()
       );
     });
@@ -371,4 +388,183 @@ describe("Dataset hub, validation error reporting, cleaning summary & downloads"
     fireEvent.click(await screen.findByRole("button", { name: "Open" }));
     expect(await screen.findByText(/Dataset Session Expired or Unavailable/i)).toBeInTheDocument();
   });
+
+  it("prevents stale out-of-order selectDataset from overwriting newer loadBuiltin (DEF-02)", async () => {
+    let resolveSlowDetail;
+    const slowPromise = new Promise((resolve) => {
+      resolveSlowDetail = resolve;
+    });
+
+    const fetchMock = vi.fn((url) => {
+      if (url === "/api/auth/me") return jsonResponse(VERIFIED_ME);
+      if (url === "/api/health") return jsonResponse({ status: "ok", max_upload_size_mb: 25 });
+      if (url === "/api/datasets") {
+        return jsonResponse({
+          datasets: [
+            {
+              dataset_id: "ds-slow",
+              source_type: "upload",
+              display_name: "stale_slow.csv",
+              encoding_used: "utf-8",
+              row_count: 5,
+              compressed_size_bytes: 200,
+              created_at: "2026-12-08T09:00:00Z",
+              last_accessed_at: "2026-12-08T09:00:00Z",
+              expires_at: "2026-12-08T11:00:00Z",
+            },
+          ],
+          quota: VERIFIED_ME.quota,
+        });
+      }
+      if (url === "/api/datasets/error-reports") {
+        return jsonResponse({ reports: [], quota: { active_reports: 0, max_reports: 10, storage_used_bytes: 0 } });
+      }
+      if (url === "/api/datasets/ds-slow") return slowPromise;
+      if (url === "/api/datasets/builtin") return jsonResponse(BUILTIN_DETAIL, 201);
+      return jsonResponse({});
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(
+      <MemoryRouter initialEntries={["/dataset"]}>
+        <ProfitLensRoutes />
+      </MemoryRouter>
+    );
+
+    // Trigger slow selectDataset first, then immediately trigger loadBuiltin
+    fireEvent.click(await screen.findByRole("button", { name: "Open" }));
+    fireEvent.click(screen.getByRole("button", { name: /Load Built-In Superstore Dataset/i }));
+
+    expect(await screen.findByText(/Sample - Superstore\.csv • Session expires/i)).toBeInTheDocument();
+
+    // Now resolve the earlier slow selectDataset late — activeDataset must stay Superstore!
+    resolveSlowDetail({
+      ok: true,
+      status: 200,
+      headers: new Headers(),
+      text: () =>
+        Promise.resolve(
+          JSON.stringify({ ...BUILTIN_DETAIL, dataset_id: "ds-slow", display_name: "stale_slow.csv", row_count: 5 })
+        ),
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByText(/stale_slow\.csv • Session expires/i)).not.toBeInTheDocument();
+    });
+    expect(screen.getByText(/Sample - Superstore\.csv • Session expires/i)).toBeInTheDocument();
+  });
+
+  it("enforces runtime /api/health upload limit, semantic browse button, drag/drop, delete modal & HTTP 409/413/429/503/403 states (DEF-04..DEF-06)", async () => {
+    let deleteCalled = 0;
+    let uploadBehavior = "409";
+    const fetchMock = vi.fn((url, init) => {
+      if (url === "/api/health") {
+        return jsonResponse({ status: "ok", max_upload_size_mb: 5 });
+      }
+      if (url === "/api/auth/me") return jsonResponse(VERIFIED_ME);
+      if (url === "/api/datasets") {
+        return jsonResponse({
+          datasets: [
+            {
+              dataset_id: "ds-1",
+              source_type: "upload",
+              display_name: "custom.csv",
+              encoding_used: "utf-8",
+              row_count: 100,
+              compressed_size_bytes: 1000,
+              created_at: "2026-12-08T10:00:00Z",
+              last_accessed_at: "2026-12-08T10:00:00Z",
+              expires_at: "2026-12-08T12:00:00Z",
+            },
+          ],
+          quota: VERIFIED_ME.quota,
+        });
+      }
+      if (url === "/api/datasets/error-reports") {
+        return jsonResponse({ reports: [], quota: { active_reports: 0, max_reports: 10, storage_used_bytes: 0 } });
+      }
+      if (url === "/api/datasets/ds-1" && init?.method === "DELETE") {
+        deleteCalled += 1;
+        return jsonResponse({ dataset_id: "ds-1", status: "deleted", message: "Dataset deleted successfully." });
+      }
+      if (url === "/api/datasets/ds-1") {
+        return jsonResponse({ code: "DATASET_ACCESS_DENIED", message: "You do not have permission." }, 403);
+      }
+      if (url === "/api/datasets/builtin") {
+        return jsonResponse({
+          ...BUILTIN_DETAIL,
+          cleaning_summary: {
+            ...BUILTIN_DETAIL.cleaning_summary,
+            before_after: { ...BUILTIN_DETAIL.cleaning_summary.before_after, rows_deleted: 2 },
+          },
+        });
+      }
+      if (url === "/api/datasets/upload") {
+        if (uploadBehavior === "409") return jsonResponse({ code: "QUOTA_EXCEEDED", message: "Dataset limit reached." }, 409);
+        if (uploadBehavior === "413") return jsonResponse({ code: "PAYLOAD_TOO_LARGE", message: "Exceeds 5 MB." }, 413);
+        if (uploadBehavior === "429") return jsonResponse({ code: "RATE_LIMIT_EXCEEDED", message: "Upload rate limit hit." }, 429, { "Retry-After": "30" });
+        if (uploadBehavior === "503") return jsonResponse({ code: "SERVICE_BUSY", message: "Server busy." }, 503);
+      }
+      return jsonResponse({});
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { container } = render(
+      <MemoryRouter initialEntries={["/dataset"]}>
+        <ProfitLensRoutes />
+      </MemoryRouter>
+    );
+
+    // Verify dynamic 5 MB limit from /api/health & semantic Browse button (outside <label>)
+    expect(await screen.findByText(/Max size: 5 MB/i)).toBeInTheDocument();
+    const browseBtn = screen.getByRole("button", { name: "Browse CSV File" });
+    expect(browseBtn.closest("label")).toBeNull();
+    expect(browseBtn).not.toBeDisabled();
+
+    // Client-side checks: non-.csv, empty file, and >5 MB oversized file
+    const fileInput = container.querySelector('input[type="file"]');
+    fireEvent.change(fileInput, { target: { files: [new File(["hello"], "bad.txt", { type: "text/plain" })] } });
+    expect(await screen.findByText(/Only \.csv files are supported\./i)).toBeInTheDocument();
+
+    fireEvent.change(fileInput, { target: { files: [new File([""], "empty.csv", { type: "text/csv" })] } });
+    expect(await screen.findByText(/Selected CSV file is empty\./i)).toBeInTheDocument();
+
+    const sixMbFile = new File(["a"], "too_big.csv", { type: "text/csv" });
+    Object.defineProperty(sixMbFile, "size", { value: 6 * 1024 * 1024 });
+    fireEvent.change(fileInput, { target: { files: [sixMbFile] } });
+    expect(await screen.findByText(/File exceeds the maximum upload size of 5 MB\./i)).toBeInTheDocument();
+
+    // Drag-and-drop CSV upload across 409 -> 413 -> 429 -> 503 error alerts
+    const dropzone = screen.getByRole("region", { name: /CSV file upload dropzone/i });
+    const smallCsv = new File(["Order ID,Sales\n1,10"], "drop.csv", { type: "text/csv" });
+
+    for (const [behavior, titleRe] of [
+      ["409", /Quota or Conflict Limit Reached/i],
+      ["413", /File Too Large/i],
+      ["429", /Rate Limit Exceeded/i],
+      ["503", /Service Temporarily Busy/i],
+    ]) {
+      uploadBehavior = behavior;
+      fireEvent.drop(dropzone, { dataTransfer: { files: [smallCsv] } });
+      expect(await screen.findByText(titleRe)).toBeInTheDocument();
+    }
+
+    // 403 Access Denied when opening unauthorized dataset
+    fireEvent.click(screen.getByRole("button", { name: "Open" }));
+    expect(await screen.findByText(/Access Denied/i)).toBeInTheDocument();
+
+    // Delete modal cancel vs confirm
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(deleteCalled).toBe(0);
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    fireEvent.click(await screen.findByRole("button", { name: /Confirm Delete/i }));
+    await waitFor(() => expect(deleteCalled).toBe(1));
+
+    // Verify dynamic rows_deleted badge (DEF-06)
+    fireEvent.click(screen.getByRole("button", { name: /Load Built-In Superstore Dataset/i }));
+    expect(await screen.findByText("2 Rows Deleted")).toBeInTheDocument();
+  }, 15000);
 });

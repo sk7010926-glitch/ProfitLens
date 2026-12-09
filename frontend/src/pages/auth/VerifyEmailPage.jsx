@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import * as authApi from "../../api/authApi.js";
 import { Alert, Button, InputField } from "../../components/ui/index.js";
@@ -10,6 +10,13 @@ export default function VerifyEmailPage() {
 
   const [token, setToken] = useState(() => searchParams.get("token") || "");
   const [resendEmail, setResendEmail] = useState(() => user?.email || "");
+  const userEditedEmailRef = useRef(false);
+
+  useEffect(() => {
+    if (user?.email && !userEditedEmailRef.current) {
+      setResendEmail((prev) => (prev ? prev : user.email));
+    }
+  }, [user?.email]);
 
   const [verifying, setVerifying] = useState(false);
   const [resending, setResending] = useState(false);
@@ -116,7 +123,10 @@ export default function VerifyEmailPage() {
               type="email"
               name="resendEmail"
               value={resendEmail}
-              onChange={(e) => setResendEmail(e.target.value)}
+              onChange={(e) => {
+                userEditedEmailRef.current = true;
+                setResendEmail(e.target.value);
+              }}
               placeholder="analyst@company.com"
             />
             <Button type="submit" variant="secondary" loading={resending}>

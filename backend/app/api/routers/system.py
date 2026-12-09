@@ -1,5 +1,7 @@
 """System liveness (/api/health) and readiness (/api/ready) router."""
 
+from typing import Any
+
 from fastapi import APIRouter, Depends, status
 from fastapi.responses import JSONResponse
 
@@ -14,13 +16,14 @@ router = APIRouter(prefix="/api", tags=["system"])
 @router.get("/health")
 def health_check(
     cfg: Settings = Depends(get_app_settings),
-) -> dict[str, str]:
-    """Return lightweight service liveness status without DB or storage I/O."""
+) -> dict[str, Any]:
+    """Return lightweight service liveness status and runtime upload cap without DB I/O."""
     return {
         "status": "ok",
         "service": "profitlens-api",
         "environment": cfg.environment,
         "version": cfg.app_version,
+        "max_upload_size_mb": cfg.max_upload_size_mb,
     }
 
 
