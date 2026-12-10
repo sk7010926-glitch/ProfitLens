@@ -21,13 +21,13 @@ export default function DatasetLoaderPanel({
       return false;
     }
     const lowerName = (file.name || "").toLowerCase();
-    if (!lowerName.endsWith(".csv")) {
-      setClientGateError("Only .csv files are supported.");
+    if (!lowerName.endsWith(".csv") && !lowerName.endsWith(".xlsx")) {
+      setClientGateError("Only .csv and .xlsx files are supported.");
       setSelectedFile(null);
       return false;
     }
     if (file.size === 0) {
-      setClientGateError("Selected CSV file is empty.");
+      setClientGateError("Selected file is empty.");
       setSelectedFile(null);
       return false;
     }
@@ -94,11 +94,11 @@ export default function DatasetLoaderPanel({
       </Card>
 
       <Card
-        title="Upload Custom Retail CSV"
+        title="Upload Custom Retail CSV / Excel"
         subtitle={
           maxUploadSizeMb != null
-            ? `Max size: ${maxUploadSizeMb} MB | UTF-8, UTF-8-SIG, or cp1252`
-            : "Server-enforced size limit | UTF-8, UTF-8-SIG, or cp1252"
+            ? `Max size: ${maxUploadSizeMb} MB | .csv (UTF-8, UTF-8-SIG, cp1252) or .xlsx`
+            : "Server-enforced size limit | .csv (UTF-8, UTF-8-SIG, cp1252) or .xlsx"
         }
         headerRight={<Badge tone="neutral">21 Required Columns</Badge>}
       >
@@ -106,7 +106,7 @@ export default function DatasetLoaderPanel({
           <div
             className={`pl-dropzone ${dragOver ? "drag-over" : ""}`}
             role="region"
-            aria-label="CSV file upload dropzone"
+            aria-label="CSV or Excel file upload dropzone"
             onDragOver={(e) => {
               e.preventDefault();
               if (emailVerified && !ingesting) setDragOver(true);
@@ -118,8 +118,8 @@ export default function DatasetLoaderPanel({
               id={fileInputId}
               ref={fileInputRef}
               type="file"
-              accept=".csv,text/csv"
-              aria-label="Choose CSV file to upload"
+              accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+              aria-label="Choose CSV or Excel file to upload"
               onChange={handleFileSelect}
               disabled={!emailVerified || ingesting}
               style={{ display: "none" }}
@@ -127,8 +127,8 @@ export default function DatasetLoaderPanel({
 
             <div className="pl-stack-sm" style={{ alignItems: "center" }}>
               <p style={{ margin: 0, fontWeight: 500 }}>
-                Drag &amp; drop a <span className="mono">.csv</span> file here, or choose from your
-                computer
+                Drag &amp; drop a <span className="mono">.csv</span> or{" "}
+                <span className="mono">.xlsx</span> file here, or choose from your computer
               </p>
               <Button
                 variant="secondary"
@@ -136,7 +136,7 @@ export default function DatasetLoaderPanel({
                 disabled={!emailVerified || ingesting}
                 onClick={() => fileInputRef.current?.click()}
               >
-                Browse CSV File
+                Browse CSV / Excel File
               </Button>
 
               {selectedFile && (
@@ -159,7 +159,7 @@ export default function DatasetLoaderPanel({
               loading={ingesting}
               disabled={!emailVerified || !selectedFile || ingesting}
             >
-              Upload &amp; Validate CSV
+              Upload &amp; Validate File
             </Button>
           </div>
         </div>

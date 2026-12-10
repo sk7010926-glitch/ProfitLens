@@ -1,4 +1,5 @@
 import * as errorReportApi from "../api/errorReportApi.js";
+import ColumnMappingModal from "../components/datasets/ColumnMappingModal.jsx";
 import DataCleaningSummaryPanel from "../components/datasets/DataCleaningSummaryPanel.jsx";
 import DataLineagePanel from "../components/datasets/DataLineagePanel.jsx";
 import DatasetListPanel from "../components/datasets/DatasetListPanel.jsx";
@@ -21,6 +22,8 @@ export default function DatasetPage() {
     reportQuery,
     loadingWorkspace,
     ingesting,
+    probingSheet,
+    pendingMappingProbe,
     loadingDetail,
     loadingReport,
     workspaceError,
@@ -31,6 +34,9 @@ export default function DatasetPage() {
     selectDataset,
     loadBuiltin,
     uploadCsv,
+    cancelPendingMapping,
+    switchMappingSheet,
+    confirmMappedUpload,
     removeDataset,
     fetchErrorReportPage,
     removeErrorReport,
@@ -170,6 +176,15 @@ export default function DatasetPage() {
         onInspectReport={handleInspectReport}
         onDownloadReport={handleDownloadReport}
         onDeleteReport={removeErrorReport}
+      />
+
+      <ColumnMappingModal
+        pending={pendingMappingProbe}
+        ingesting={ingesting}
+        probingSheet={probingSheet}
+        onSwitchSheet={switchMappingSheet}
+        onConfirm={confirmMappedUpload}
+        onCancel={cancelPendingMapping}
       />
     </div>
   );

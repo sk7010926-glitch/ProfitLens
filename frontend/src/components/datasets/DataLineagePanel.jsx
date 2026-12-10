@@ -8,8 +8,19 @@ function renderStageDetails(stage) {
       return (
         <ul className="pl-lineage-details">
           <li>
-            <strong>Source:</strong> {d.display_name} ({d.source_type})
+            <strong>Source:</strong> {d.display_name} ({d.source_type}
+            {d.file_format ? ` • ${d.file_format.toUpperCase()}` : ""})
           </li>
+          {d.sheet_name && (
+            <li>
+              <strong>Worksheet:</strong> <span className="mono">{d.sheet_name}</span>
+            </li>
+          )}
+          {d.column_mapping_applied && (
+            <li>
+              <strong>Column Mapping:</strong> <Badge tone="info">User Confirmed</Badge>
+            </li>
+          )}
           <li>
             <strong>Original SHA-256:</strong>{" "}
             <span className="mono pl-small" title={d.source_sha256 || "Unavailable"}>

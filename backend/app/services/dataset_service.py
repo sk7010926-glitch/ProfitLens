@@ -23,6 +23,12 @@ from app.services.cleaning_service import (
     compute_data_health_score,
 )
 from app.services.error_report_service import ErrorReportService
+from app.services.excel_ingestor import stream_xlsx_to_canonical_csv
+from app.services.mapping_service import (
+    inspect_file_columns_and_sample,
+    parse_and_validate_column_mapping,
+    rewrite_csv_with_mapping,
+)
 from app.services.session_store import SessionStore
 from app.services.validation_service import ValidationOutcome, validate_and_stage_csv
 
@@ -66,6 +72,9 @@ def build_dataset_lineage(
     warnings: list[dict[str, Any]],
     cleaning_summary: dict[str, Any],
     created_at: str,
+    file_format: str = "csv",
+    sheet_name: str | None = None,
+    column_mapping_applied: bool = False,
 ) -> list[dict[str, Any]]:
     """Build PII-free 4-stage processing lineage: Original -> Validation -> Cleaning -> Analytics."""
     cs = cleaning_summary or {}
@@ -78,6 +87,9 @@ def build_dataset_lineage(
             "details": {
                 "source_type": source_type,
                 "display_name": display_name,
+                "file_format": file_format,
+                "sheet_name": sheet_name,
+                "column_mapping_applied": column_mapping_applied,
                 "source_sha256": source_sha256,
                 "encoding_detected": encoding_used,
                 "row_count": row_count,
@@ -290,8 +302,11 @@ class DatasetService:
         source_type: str,
         original_filename: str,
         enforce_upload_rate_limit: bool,
+        sheet_name: str | None = None,
+        column_mapping: str | None = None,
+        mapping_confirmed: bool = True,
     ) -> dict[str, Any]:
-        """Validate CSV, enforce quotas & concurrency, persist blobs, and promote active row."""
+        """Validate CSV or .xlsx (with optional confirmed mapping), persist blobs, and promote active row."""
         if enforce_upload_rate_limit:
             self.rate_limiter.consume(
                 db,
@@ -305,6 +320,8 @@ class DatasetService:
             original_filename,
             fallback="Sample - Superstore.csv" if source_type == "builtin" else "upload.csv",
         )
+        is_xlsx = display_name.lower().endswith(".xlsx") or source_path.suffix.lower() == ".xlsx"
+        file_format = "xlsx" if is_xlsx else "csv"
 
         with self.concurrency.acquire("ingestion"):
             reservation = self._reserve_uploading_slot(
@@ -316,9 +333,81 @@ class DatasetService:
             staged_gz_path: Path | None = None
             staged_cleaned_gz_path: Path | None = None
             staged_errors_gz_path: Path | None = None
+            staged_converted_csv: Path | None = None
+            selected_sheet: str | None = None
+            mapping_applied = False
             try:
+                source_sha256 = _compute_file_sha256(source_path)
+                validation_input_path = source_path
+
+                if is_xlsx:
+                    probe = inspect_file_columns_and_sample(
+                        source_path,
+                        original_filename=display_name,
+                        sheet_name=sheet_name,
+                        cfg=self.cfg,
+                    )
+                    if column_mapping and not mapping_confirmed:
+                        raise ValidationAppError(
+                            code="MAPPING_CONFIRMATION_REQUIRED",
+                            message="Ambiguous or Excel headers require explicit user confirmation before upload.",
+                        )
+                    if column_mapping:
+                        confirmed_map = parse_and_validate_column_mapping(
+                            column_mapping,
+                            source_columns=probe["source_columns"],
+                        )
+                        mapping_applied = True
+                    elif probe["requires_confirmation"]:
+                        raise ValidationAppError(
+                            code="MAPPING_CONFIRMATION_REQUIRED",
+                            message=(
+                                "Excel upload requires worksheet/column mapping confirmation before ingestion."
+                            ),
+                        )
+                    else:
+                        confirmed_map = {
+                            k: v for k, v in probe["suggested_mapping"].items() if v is not None
+                        }
+
+                    staged_converted_csv = self.staging_dir / f"{uuid.uuid4().hex}_xlsx_norm.csv"
+                    conv = stream_xlsx_to_canonical_csv(
+                        source_path,
+                        output_csv_path=staged_converted_csv,
+                        sheet_name=probe["selected_sheet"],
+                        column_mapping=confirmed_map,
+                        cfg=self.cfg,
+                    )
+                    selected_sheet = conv["selected_sheet"]
+                    validation_input_path = staged_converted_csv
+                elif column_mapping is not None:
+                    if not mapping_confirmed:
+                        raise ValidationAppError(
+                            code="MAPPING_CONFIRMATION_REQUIRED",
+                            message="Column mapping requires explicit user confirmation before upload.",
+                        )
+                    probe = inspect_file_columns_and_sample(
+                        source_path,
+                        original_filename=display_name,
+                        sheet_name=None,
+                        cfg=self.cfg,
+                    )
+                    confirmed_map = parse_and_validate_column_mapping(
+                        column_mapping,
+                        source_columns=probe["source_columns"],
+                    )
+                    staged_converted_csv = self.staging_dir / f"{uuid.uuid4().hex}_mapped.csv"
+                    rewrite_csv_with_mapping(
+                        source_path,
+                        output_csv_path=staged_converted_csv,
+                        column_mapping=confirmed_map,
+                        max_rows=self.cfg.max_rows,
+                    )
+                    mapping_applied = True
+                    validation_input_path = staged_converted_csv
+
                 outcome: ValidationOutcome = validate_and_stage_csv(
-                    source_path=source_path,
+                    source_path=validation_input_path,
                     original_filename=display_name,
                     staging_dir=self.staging_dir,
                     cfg=self.cfg,
@@ -360,7 +449,6 @@ class DatasetService:
                     )
 
                 assert staged_gz_path is not None
-                source_sha256 = _compute_file_sha256(source_path)
                 cleaning_outcome: CleaningOutcome = clean_and_stage_csv(
                     staged_source_gz_path=staged_gz_path,
                     staging_dir=self.staging_dir,
@@ -388,6 +476,9 @@ class DatasetService:
                     warnings=outcome.warnings,
                     cleaning_summary=cleaning_outcome.cleaning_summary,
                     created_at=created_iso,
+                    file_format=file_format,
+                    sheet_name=selected_sheet,
+                    column_mapping_applied=mapping_applied,
                 )
                 metadata_payload: dict[str, Any] = {
                     "dataset_id": str(reservation.dataset_id),
@@ -484,6 +575,8 @@ class DatasetService:
                 )
                 raise
             finally:
+                if staged_converted_csv is not None:
+                    staged_converted_csv.unlink(missing_ok=True)
                 if staged_gz_path is not None:
                     staged_gz_path.unlink(missing_ok=True)
                 if staged_cleaned_gz_path is not None:

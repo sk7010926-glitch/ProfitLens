@@ -157,3 +157,19 @@ class DatasetDeleteResponse(BaseModel):
     dataset_id: uuid.UUID
     status: str
     message: str
+
+
+class InspectColumnsResponse(BaseModel):
+    file_format: str
+    encoding_used: str
+    sheets: list[str] = Field(default_factory=list)
+    selected_sheet: str | None = None
+    source_columns: list[str]
+    required_columns: list[str]
+    suggested_mapping: dict[str, str | None]
+    confidence: dict[str, float]
+    ambiguous_fields: list[str] = Field(default_factory=list)
+    missing_required_columns: list[str] = Field(default_factory=list)
+    formula_errors_detected: list[dict[str, Any]] = Field(default_factory=list)
+    requires_confirmation: bool
+    sample_rows: list[dict[str, str]] = Field(default_factory=list)

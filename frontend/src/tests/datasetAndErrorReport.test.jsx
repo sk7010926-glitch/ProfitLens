@@ -283,7 +283,7 @@ describe("Dataset hub, validation error reporting, cleaning summary & downloads"
       </MemoryRouter>
     );
 
-    const uploadBtn = await screen.findByRole("button", { name: /Upload & Validate CSV/i });
+    const uploadBtn = await screen.findByRole("button", { name: /Upload & Validate File/i });
     const fileInput = container.querySelector('input[type="file"]');
     expect(fileInput).not.toBeNull();
     const csvFile = new File(["Order ID,Sales\n1,bad"], "broken_sales.csv", { type: "text/csv" });
@@ -515,17 +515,17 @@ describe("Dataset hub, validation error reporting, cleaning summary & downloads"
 
     // Verify dynamic 5 MB limit from /api/health & semantic Browse button (outside <label>)
     expect(await screen.findByText(/Max size: 5 MB/i)).toBeInTheDocument();
-    const browseBtn = screen.getByRole("button", { name: "Browse CSV File" });
+    const browseBtn = screen.getByRole("button", { name: "Browse CSV / Excel File" });
     expect(browseBtn.closest("label")).toBeNull();
     expect(browseBtn).not.toBeDisabled();
 
-    // Client-side checks: non-.csv, empty file, and >5 MB oversized file
+    // Client-side checks: non-.csv/.xlsx, empty file, and >5 MB oversized file
     const fileInput = container.querySelector('input[type="file"]');
     fireEvent.change(fileInput, { target: { files: [new File(["hello"], "bad.txt", { type: "text/plain" })] } });
-    expect(await screen.findByText(/Only \.csv files are supported\./i)).toBeInTheDocument();
+    expect(await screen.findByText(/Only \.csv and \.xlsx files are supported\./i)).toBeInTheDocument();
 
     fireEvent.change(fileInput, { target: { files: [new File([""], "empty.csv", { type: "text/csv" })] } });
-    expect(await screen.findByText(/Selected CSV file is empty\./i)).toBeInTheDocument();
+    expect(await screen.findByText(/Selected file is empty\./i)).toBeInTheDocument();
 
     const sixMbFile = new File(["a"], "too_big.csv", { type: "text/csv" });
     Object.defineProperty(sixMbFile, "size", { value: 6 * 1024 * 1024 });
@@ -533,7 +533,7 @@ describe("Dataset hub, validation error reporting, cleaning summary & downloads"
     expect(await screen.findByText(/File exceeds the maximum upload size of 5 MB\./i)).toBeInTheDocument();
 
     // Drag-and-drop CSV upload across 409 -> 413 -> 429 -> 503 error alerts
-    const dropzone = screen.getByRole("region", { name: /CSV file upload dropzone/i });
+    const dropzone = screen.getByRole("region", { name: /CSV or Excel file upload dropzone/i });
     const smallCsv = new File(["Order ID,Sales\n1,10"], "drop.csv", { type: "text/csv" });
 
     for (const [behavior, titleRe] of [
@@ -592,7 +592,7 @@ describe("Dataset hub, validation error reporting, cleaning summary & downloads"
     const largeCsv = new File(["Order ID,Sales\n1,10"], "large.csv", { type: "text/csv" });
     Object.defineProperty(largeCsv, "size", { value: 30 * 1024 * 1024 });
     fireEvent.change(fileInput, { target: { files: [largeCsv] } });
-    fireEvent.click(screen.getByRole("button", { name: /Upload & Validate CSV/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Upload & Validate File/i }));
     expect(await screen.findByText(/File Too Large/i)).toBeInTheDocument();
   }, 15000);
 });

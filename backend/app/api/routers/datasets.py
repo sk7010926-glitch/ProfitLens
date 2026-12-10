@@ -1,8 +1,9 @@
 """Dataset loading, streaming CSV upload, validation summary, and lifecycle routes."""
 
+from pathlib import Path
 import uuid
 
-from fastapi import APIRouter, Depends, File, Query, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, Query, UploadFile, status
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
@@ -23,6 +24,7 @@ from app.api.schemas.datasets import (
     DatasetListResponse,
     ErrorReportDeleteResponse,
     ErrorReportListResponse,
+    InspectColumnsResponse,
     PaginatedErrorReportResponse,
 )
 from app.core.config import Settings
@@ -30,6 +32,7 @@ from app.core.exceptions import NotFoundError
 from app.db.models import DatasetSession, User, ValidationErrorReport
 from app.services.dataset_service import DatasetService
 from app.services.error_report_service import ErrorReportService
+from app.services.mapping_service import inspect_file_columns_and_sample
 from app.services.validation_service import validate_file_gate
 
 router = APIRouter(prefix="/api/datasets", tags=["datasets"])
@@ -76,32 +79,23 @@ def load_builtin_dataset(
     return DatasetDetailResponse(**payload)
 
 
-@router.post(
-    "/upload",
-    response_model=DatasetDetailResponse,
-    status_code=status.HTTP_201_CREATED,
-)
-async def upload_dataset(
-    file: UploadFile = File(...),
-    verified_user: User = Depends(require_verified_user),
-    cfg: Settings = Depends(get_app_settings),
-    db: Session = Depends(get_db),
-    dataset_service: DatasetService = Depends(get_dataset_service),
-) -> DatasetDetailResponse:
-    """Stream CSV upload to bounded staging, validate schema/rules, and persist."""
-    filename = file.filename or ""
-    # Extension gate before streaming bytes
+async def _stream_upload_to_staging(
+    file: UploadFile,
+    *,
+    filename: str,
+    dataset_service: DatasetService,
+    cfg: Settings,
+) -> Path:
     validate_file_gate(
         filename=filename,
         file_size_bytes=1,
         max_upload_size_mb=cfg.max_upload_size_mb,
     )
-
     dataset_service.staging_dir.mkdir(parents=True, exist_ok=True)
-    staged_raw = dataset_service.staging_dir / f"raw_{uuid.uuid4().hex}.csv"
+    ext = ".xlsx" if filename.strip().lower().endswith(".xlsx") else ".csv"
+    staged_raw = dataset_service.staging_dir / f"raw_{uuid.uuid4().hex}{ext}"
     max_bytes = cfg.max_upload_size_mb * 1024 * 1024
     total_bytes = 0
-
     try:
         with staged_raw.open("wb") as out_fh:
             while True:
@@ -116,13 +110,85 @@ async def upload_dataset(
                         max_upload_size_mb=cfg.max_upload_size_mb,
                     )
                 out_fh.write(chunk)
-
         validate_file_gate(
             filename=filename,
             file_size_bytes=total_bytes,
             max_upload_size_mb=cfg.max_upload_size_mb,
         )
+        return staged_raw
+    except Exception:
+        staged_raw.unlink(missing_ok=True)
+        raise
 
+
+@router.post("/inspect-columns", response_model=InspectColumnsResponse)
+async def inspect_columns(
+    file: UploadFile = File(...),
+    sheet_name: str | None = Form(default=None),
+    verified_user: User = Depends(require_verified_user),
+    cfg: Settings = Depends(get_app_settings),
+    db: Session = Depends(get_db),
+    dataset_service: DatasetService = Depends(get_dataset_service),
+) -> InspectColumnsResponse:
+    """Probe .csv or .xlsx sheets, headers, deterministic mapping confidence & PII-safe preview."""
+    dataset_service.rate_limiter.consume(
+        db,
+        bucket_key=f"inspect:hr:{verified_user.id}",
+        limit=30,
+        window_seconds=3600,
+        message="Column inspection rate limit exceeded (30 probes/hour). Please wait.",
+    )
+    filename = file.filename or ""
+    staged_probe: Path | None = None
+    try:
+        staged_probe = await _stream_upload_to_staging(
+            file,
+            filename=filename,
+            dataset_service=dataset_service,
+            cfg=cfg,
+        )
+        def _run_probe():
+            with dataset_service.concurrency.acquire("ingestion"):
+                return inspect_file_columns_and_sample(
+                    staged_probe,
+                    original_filename=filename,
+                    sheet_name=sheet_name,
+                    cfg=cfg,
+                )
+
+        payload = await run_in_threadpool(_run_probe)
+        return InspectColumnsResponse(**payload)
+    finally:
+        await file.close()
+        if staged_probe is not None:
+            staged_probe.unlink(missing_ok=True)
+
+
+@router.post(
+    "/upload",
+    response_model=DatasetDetailResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def upload_dataset(
+    file: UploadFile = File(...),
+    sheet_name: str | None = Form(default=None),
+    column_mapping: str | None = Form(default=None),
+    mapping_confirmed: bool = Form(default=True),
+    verified_user: User = Depends(require_verified_user),
+    cfg: Settings = Depends(get_app_settings),
+    db: Session = Depends(get_db),
+    dataset_service: DatasetService = Depends(get_dataset_service),
+) -> DatasetDetailResponse:
+    """Stream CSV or .xlsx upload to bounded staging, apply confirmed mapping, validate, and persist."""
+    filename = file.filename or ""
+    staged_raw: Path | None = None
+    try:
+        staged_raw = await _stream_upload_to_staging(
+            file,
+            filename=filename,
+            dataset_service=dataset_service,
+            cfg=cfg,
+        )
         payload = await run_in_threadpool(
             dataset_service.ingest_from_path,
             db,
@@ -131,11 +197,15 @@ async def upload_dataset(
             source_type="upload",
             original_filename=filename,
             enforce_upload_rate_limit=True,
+            sheet_name=sheet_name,
+            column_mapping=column_mapping,
+            mapping_confirmed=mapping_confirmed,
         )
         return DatasetDetailResponse(**payload)
     finally:
         await file.close()
-        staged_raw.unlink(missing_ok=True)
+        if staged_raw is not None:
+            staged_raw.unlink(missing_ok=True)
 
 
 @router.get("/error-reports", response_model=ErrorReportListResponse)

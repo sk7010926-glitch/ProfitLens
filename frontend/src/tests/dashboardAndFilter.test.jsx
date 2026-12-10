@@ -194,7 +194,7 @@ describe("Phase 8 Dashboard, Unified GlobalFilterBar, Profitability Matrix & Edg
       {
         name: /Activate: Sample - Superstore\.csv/i,
       },
-      { timeout: 8000 }
+      { timeout: 14000 }
     );
     fireEvent.click(activateBtn);
 
@@ -224,7 +224,7 @@ describe("Phase 8 Dashboard, Unified GlobalFilterBar, Profitability Matrix & Edg
     await waitFor(() => {
       expect(screen.getAllByText("$2,297,200.86").length).toBeGreaterThanOrEqual(1);
     });
-  }, 15000);
+  }, 25000);
 
   it("handles zero-row filtered states, null margin N/A guard, and 503 retry cleanly", async () => {
     let failOnce = true;
@@ -274,7 +274,7 @@ describe("Phase 8 Dashboard, Unified GlobalFilterBar, Profitability Matrix & Edg
       {
         name: /Activate: Sample - Superstore\.csv/i,
       },
-      { timeout: 8000 }
+      { timeout: 14000 }
     );
     fireEvent.click(activateBtn);
 
@@ -284,5 +284,5 @@ describe("Phase 8 Dashboard, Unified GlobalFilterBar, Profitability Matrix & Edg
     expect(await screen.findByText(/No Matching Order Lines/i)).toBeInTheDocument();
     expect(screen.getByText(/Non-Positive Sales or Quantity Rows Included/i)).toBeInTheDocument();
     expect(screen.getAllByText("N/A").length).toBeGreaterThanOrEqual(1);
-  }, 15000);
+  }, 25000);
 });

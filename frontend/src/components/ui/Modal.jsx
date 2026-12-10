@@ -1,7 +1,7 @@
 import { useEffect, useId } from "react";
 import Button from "./Button.jsx";
 
-export default function Modal({ open, title, onClose, children, footer }) {
+export default function Modal({ open, title, onClose, children, footer, wide = false }) {
   const titleId = useId();
 
   useEffect(() => {
@@ -26,7 +26,7 @@ export default function Modal({ open, title, onClose, children, footer }) {
       }}
     >
       <div
-        className="pl-modal-dialog"
+        className={`pl-modal-dialog ${wide ? "pl-modal-wide" : ""}`.trim()}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}

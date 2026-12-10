@@ -25,6 +25,8 @@ export function DatasetProvider({ children }) {
 
   const [loadingWorkspace, setLoadingWorkspace] = useState(false);
   const [ingesting, setIngesting] = useState(false);
+  const [probingSheet, setProbingSheet] = useState(false);
+  const [pendingMappingProbe, setPendingMappingProbe] = useState(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [loadingReport, setLoadingReport] = useState(false);
 
@@ -60,6 +62,8 @@ export function DatasetProvider({ children }) {
     setReportError(null);
     setLoadingWorkspace(false);
     setIngesting(false);
+    setProbingSheet(false);
+    setPendingMappingProbe(null);
     setLoadingDetail(false);
     setLoadingReport(false);
   }, []);
@@ -256,7 +260,19 @@ export function DatasetProvider({ children }) {
       setReportError(null);
 
       try {
-        const detail = await datasetApi.uploadDatasetFile(file, controller.signal);
+        const probe = await datasetApi.inspectDatasetColumns(file, {
+          signal: controller.signal,
+        });
+        if (seq !== detailSeqRef.current || rSeq !== reportSeqRef.current) return null;
+
+        if (probe && (probe.requires_confirmation || probe.file_format === "xlsx")) {
+          setPendingMappingProbe({ file, probe });
+          return null;
+        }
+
+        const detail = await datasetApi.uploadDatasetFile(file, {
+          signal: controller.signal,
+        });
         if (seq !== detailSeqRef.current || rSeq !== reportSeqRef.current) return null;
         setActiveDataset(detail);
         setActiveErrorReport(null);
@@ -283,6 +299,82 @@ export function DatasetProvider({ children }) {
       }
     },
     [fetchErrorReportPage, ingesting, refreshLists, resetFilters]
+  );
+
+  const cancelPendingMapping = useCallback(() => {
+    setPendingMappingProbe(null);
+  }, []);
+
+  const switchMappingSheet = useCallback(
+    async (nextSheet) => {
+      if (!pendingMappingProbe?.file || probingSheet) return;
+      setProbingSheet(true);
+      setWorkspaceError(null);
+      try {
+        const probe = await datasetApi.inspectDatasetColumns(pendingMappingProbe.file, {
+          sheetName: nextSheet,
+        });
+        setPendingMappingProbe((prev) => (prev ? { ...prev, probe } : null));
+      } catch (err) {
+        setWorkspaceError(err);
+      } finally {
+        setProbingSheet(false);
+      }
+    },
+    [pendingMappingProbe, probingSheet]
+  );
+
+  const confirmMappedUpload = useCallback(
+    async (columnMapping, sheetName = null) => {
+      if (!pendingMappingProbe?.file || ingesting) return null;
+      ingestAbortRef.current?.abort();
+      detailAbortRef.current?.abort();
+      reportAbortRef.current?.abort();
+      const controller = new AbortController();
+      ingestAbortRef.current = controller;
+      const seq = ++detailSeqRef.current;
+      const rSeq = ++reportSeqRef.current;
+
+      setIngesting(true);
+      setWorkspaceError(null);
+      setDatasetRecoveryNotice("");
+      setReportError(null);
+
+      try {
+        const detail = await datasetApi.uploadDatasetFile(pendingMappingProbe.file, {
+          sheetName,
+          columnMapping,
+          mappingConfirmed: true,
+          signal: controller.signal,
+        });
+        if (seq !== detailSeqRef.current || rSeq !== reportSeqRef.current) return null;
+        setPendingMappingProbe(null);
+        setActiveDataset(detail);
+        setActiveErrorReport(null);
+        resetFilters();
+        await refreshLists();
+        return detail;
+      } catch (err) {
+        if (err?.name === "AbortError" || seq !== detailSeqRef.current) return null;
+        setPendingMappingProbe(null);
+        setWorkspaceError(err);
+        if (err?.errorReport?.report_id) {
+          await refreshLists();
+          await fetchErrorReportPage(err.errorReport.report_id, {
+            page: 1,
+            pageSize: 50,
+            column: "",
+            errorType: "",
+          });
+        }
+        return null;
+      } finally {
+        if (seq === detailSeqRef.current) {
+          setIngesting(false);
+        }
+      }
+    },
+    [fetchErrorReportPage, ingesting, pendingMappingProbe, refreshLists, resetFilters]
   );
 
   const removeDataset = useCallback(
@@ -341,6 +433,8 @@ export function DatasetProvider({ children }) {
         reportQuery,
         loadingWorkspace,
         ingesting,
+        probingSheet,
+        pendingMappingProbe,
         loadingDetail,
         loadingReport,
         workspaceError,
@@ -352,6 +446,9 @@ export function DatasetProvider({ children }) {
         selectDataset,
         loadBuiltin,
         uploadCsv,
+        cancelPendingMapping,
+        switchMappingSheet,
+        confirmMappedUpload,
         removeDataset,
         fetchErrorReportPage,
         removeErrorReport,

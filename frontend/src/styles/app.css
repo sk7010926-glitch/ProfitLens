@@ -656,11 +656,22 @@ a:hover {
 .pl-modal-dialog {
   width: 100%;
   max-width: 480px;
+  max-height: 92vh;
+  overflow-y: auto;
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-md);
   padding: var(--space-5);
+}
+
+.pl-modal-wide {
+  max-width: 880px;
+}
+
+.pl-mapping-table-wrap {
+  max-height: 300px;
+  overflow-y: auto;
 }
 
 /* Password Checklist */
