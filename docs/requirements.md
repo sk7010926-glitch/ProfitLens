@@ -1,9 +1,9 @@
 # Software Requirements Specification (SRS)
 
 **Project Name:** ProfitLens – Retail Profit & Loss Analytics  
-**Version:** 3.0 (Online Multi-User & Local Dev Parity Baseline)  
-**References:** `docs/project-rules.md`, `docs/data-quality.md`  
-**Scope Status:** Requirements Planning Only (no dependencies installed; no application code created)
+**Version:** 4.0 (Baseline Revision Incorporating 15 Approved Features & Updates)  
+**References:** `docs/project-rules.md`, `docs/data-quality.md`, `docs/feature-gap-analysis.md`  
+**Implementation Boundary:** Phases 1–7 (`Auth`, `Dataset Hub`, `Validation/Error Reports`, `Cleaning`, `Backend Analytics/Exports`, `Profile`) are **IMPLEMENTED & VERIFIED** (`phase-07-verification-report-r2.md`); Phase 8, Phase 8B, V2, V3, and Cloud Deployment are **PLANNED ONLY**.
 
 ---
 
@@ -59,15 +59,21 @@ ProfitLens addresses these gaps with schema-based validation, non-destructive cl
 ## 6. Project Scope
 
 ### In Scope by Version
-- **Version 1 (MVP):** Publicly accessible multi-user web app (plus full localhost dev parity) featuring user registration, email verification, email/password authentication, email-based password recovery (plus host CLI fallback in local dev), profile & password management, self-service account/dataset deletion, **PostgreSQL** primary database (`SQLAlchemy 2.x` + `Alembic`), durable cloud object storage (or local `backend/tmp/` in dev) with per-user quotas, protected routes & APIs, built-in read-only reference dataset loading, schema-based CSV upload (`UTF-8`, `UTF-8-SIG`, `cp1252`), validation & safe cleaning summary, interactive sales & order-line profit dashboard, loss-making order/line & product detection, category/region/discount/monthly trend views, unified interactive filters, and authorized filtered exports.
-- **Version 2 (Advanced Features):** Extension of the PostgreSQL schema for saved analysis history and duplicate preferences, rule-based non-causal recommendations backed by observed metrics, and an assumption-documented What-If discount simulator.
-- **Version 3 (Intelligent / Forecasting Features):** Experimental monthly sales and order-line profit forecasting, strict chronological train-test split evaluation, benchmarking against simple baselines, and seasonal/anomaly insights.
+- **Version 1 (MVP — Phases 1–7 Implemented; Phase 8 & Phase 8B Planned):**
+  - *Phases 1–7 (Implemented & Verified):* Multi-user registration, email verification (`POST`), Argon2id passphrase auth (`HttpOnly` host-only cookies), password recovery + CLI fallback, profile/password management, self-service account/dataset deletion, PostgreSQL primary DB (`SQLAlchemy 2.x` + `Alembic`), blob storage (`R2` / local `backend/tmp/`) with quotas & outbox deletion retries, built-in read-only `Sample - Superstore.csv` & `.csv` upload (`UTF-8`, `UTF-8-SIG`, `cp1252`), unlimited paginated/downloadable validation error reporting, non-destructive cleaning & duplicate flagging, and backend analytics/export endpoints.
+  - *Phase 8 (Planned):* Interactive Dashboard (`/dashboard`), Loss & Product Inspector (`/inspector`), Filtered CSV/JSON/Print Exports (`FR-V1-05`–`FR-V1-11`), **Profitability Matrix (`NF-12` / `FR-V1-17`)**, **Data Health Score (`FU-01` / `FR-V1-18`)**, **Data Lineage (`FU-02` / `FR-V1-19`)**, and **Responsive UI Optimization (`FU-04` / `NFR-07`)**.
+  - *Phase 8B (Planned Pre-V2 Onboarding Extension):* **Smart Column Mapping (`NF-01` / `FR-V1-20`)** with mandatory user confirmation on ambiguous mappings, and **Secure Excel Support (`NF-02` / `FR-V1-21`)** (`.xlsx` via `openpyxl` with ZIP/XML decompression & XXE limits).
+- **Version 2 (Advanced Deterministic Analytics — Planned):** Reusable shared deterministic engines for **Profit Doctor (`NF-03`) + Automated Business Insights (`FU-03`) + Statistical Anomaly Detection (`NF-06`)**, **Profit Recovery Engine (`NF-05`) + Evidence-Based Business Recommendations (`PF-02`)**, **Discount What-If Simulator (`PF-01`) + Reverse Profit Calculator (`NF-07`)**, and conditional **True Profit Calculator (`NF-04`)** activated strictly when non-overlapping incremental expense data is provided. *(Saved Analysis History / `analysis_runs` DB persistence is explicitly excluded from V2 scope.)*
+- **Version 3 (Intelligent / Experimental Forecasting — Planned):** **Forecasting (`PF-03`)** using lightweight NumPy/Pandas baselines (**Seasonal Naive**, **Trailing Moving Average**) and lightweight exponential smoothing under strict chronological train-test evaluation and `512 MB` memory constraints, plus V3 seasonal residual insights (`FU-03` / `NF-06`).
 
 ### Out of Scope
 - Company-wide GAAP Net Profit & Loss (P&L), balance sheets, tax accounting, or return/refund ledger management (source schema lacks COGS breakdown and operating expenses).
 - Two-Factor Authentication (TOTP), MFA recovery codes, MFA enrollment/verification interfaces, and random password/passphrase generators in MVP (deferred to future versions).
 - Multi-role enterprise RBAC, SSO/OAuth providers, subscription billing/payments, or team-shared workspaces in the MVP (MVP provides single-tier verified user accounts with strict per-user dataset isolation).
 - Modifying `backend/data/Sample - Superstore.csv` or overwriting user-uploaded source files.
+- Saved Analysis History (`analysis_runs` DB table / `/api/history` endpoints) and any unapproved features outside the 15-item approved scope.
+- Paid AI/LLM APIs, paid SaaS tooling, or fabricating missing COGS/overhead/financial values.
+- Presenting correlation as causation or guaranteeing estimated profit recovery.
 - SKU-level daily demand forecasting (transaction history per SKU is too sparse and product IDs/names contain collisions).
 - Automated price updates or live ERP/POS integrations.
 
@@ -96,25 +102,33 @@ All analytical results in `FR-V1-*`, `FR-V2-*`, and `FR-V3-*` must be **computed
 | **FR-V1-13** | **User Profile & Password Management** | Authenticated users view/update profile details (`full_name`) and change their password after verifying `current_password`. Password updates immediately revoke all other active sessions for that user. |
 | **FR-V1-14** | **Auth Session Lifecycle, Email Verification & Password Recovery** | Server-side auth sessions enforce configurable idle (`120 min`) and absolute (`24 hr`) expiration (`401` on expiry). New accounts require email verification (`24h` single-use `POST` token) before uploading datasets. Online recovery sends single-use `15 min` password-reset tokens via transactional email (uniform `200` on request, revoking all sessions upon reset); local dev also retains `cli.py reset-password`. |
 | **FR-V1-15** | **User-Specific Dataset Ownership & Access Control** | Every uploaded CSV or built-in `Sample - Superstore.csv` load creates a `dataset_id` bound to `owner_user_id`. All protected frontend routes and backend dataset, analytics, and export endpoints verify authenticated identity (`401`), email verification (`403` for uploads), and ownership (`403` on cross-user access). |
-| **FR-V1-16** | **Self-Service Account Deletion, Quotas & Retention** | Authenticated users can delete individual datasets (`DELETE /api/datasets/{id}`) or permanently delete their own account (`DELETE /api/auth/account` after password re-authentication), purging DB rows and queued object-storage blobs. Per-user dataset counts and byte quotas prevent abuse. |
+| **FR-V1-16** | **Self-Service Account Deletion, Quotas & Retention** | *(Implemented Phases 4–5)* Authenticated users can delete individual datasets (`DELETE /api/datasets/{id}`) or permanently delete their own account (`DELETE /api/auth/account` after password re-authentication), purging DB rows and queued object-storage blobs. Per-user dataset counts and byte quotas prevent abuse. |
+| **FR-V1-17** | **Profitability Matrix (`NF-12`, Planned Phase 8)** | Classifies `(Product ID, Product Name)` groups and 2D Category × Region / Segment × Region slices under active `FilterState` into 4 quadrants (Sales vs Profit Margin `%` around median/configurable thresholds) rendered via a bounded `<ScatterChart>` (`<= 250` points) and sortable 2D matrix table. |
+| **FR-V1-18** | **Data Health Score (`FU-01`, Planned Phase 8)** | Computes a deterministic `0–100` quality health score (`Completeness 25%`, `Encoding/Hygiene 25%`, `Key/Identity Integrity 25%`, `Domain Validity 25%`) directly from existing `validation_summary` and `cleaning_summary` counters without re-scanning the dataset or inventing missing data; reflects structural/data quality only, not financial profitability. |
+| **FR-V1-19** | **Data Lineage (`FU-02`, Planned Phase 8)** | Records an immutable, PII-free `lineage` manifest inside the dataset's `metadata.json` sidecar (SHA-256 input fingerprint, source type, optional sheet/mapping selections, `DC-01`–`DC-07` before/after row & cell counts, active `filter_echo`, and export timestamps) surfaced in Dataset Hub and JSON/Print exports. |
+| **FR-V1-20** | **Smart Column Mapping (`NF-01`, Planned Phase 8B)** | Probes `.csv`/`.xlsx` headers and <=50 sample rows via `POST /api/datasets/inspect-columns` using deterministic token/alias & dtype compatibility scoring; surfaces ambiguous mappings (`score < 0.7` or top-2 margin `< 0.15`) and **requires explicit user confirmation** before entering canonical 21-column validation/cleaning. |
+| **FR-V1-21** | **Secure Excel Support (`NF-02`, Planned Phase 8B)** | Accepts `.xlsx` uploads (`<= MAX_UPLOAD_SIZE_MB`) via `openpyxl` (`read_only=True, data_only=True, keep_vba=False`), enforces pre-parse ZIP/XML decompression bomb caps, rejects legacy `.xls`/macros/XXE/formula-error financial cells (`#REF!`, `#DIV/0!`, `#VALUE!`), enumerates sheets in `/inspect-columns`, and streams the confirmed sheet into the existing canonical CSV validation/cleaning pipeline. |
 
-### Version 2 — Advanced Features
-
-| ID | Requirement | Details |
-| :--- | :--- | :--- |
-| **FR-V2-01** | **Persistent Analysis History Schema** | Extends the PostgreSQL database (`Alembic` migrations) introduced in V1 to persist saved analysis runs, cleaned dataset snapshots, validation reports, and user duplicate-handling preferences across sessions. |
-| **FR-V2-02** | **Analysis History** | Allows users to list, reload, inspect, and delete previously saved dataset uploads and filter snapshots. |
-| **FR-V2-03** | **Evidence-Based Business Recommendations** | Generates rule-based observations backed by dynamic thresholds and exact metrics (e.g., negative-margin sub-categories, high-discount tiers), explicitly worded as **observed correlations and review candidates**, never guaranteed causes. |
-| **FR-V2-04** | **What-If Discount Simulator** | Lets users test hypothetical maximum discount caps (e.g., `20%`) or tier adjustments on the active dataset, showing projected order-line profit deltas alongside **mandatory documented assumptions** (fixed demand volume, unchanged list price, no return-rate change, order-line scope only). |
-
-### Version 3 — Intelligent / Forecasting Features
+### Version 2 — Advanced Deterministic Analytics (`PLANNED`, Consolidating `PF-01`, `PF-02`, `NF-03`–`NF-07`, `FU-03`)
 
 | ID | Requirement | Details |
 | :--- | :--- | :--- |
-| **FR-V3-01** | **Experimental Monthly Forecasting** | Generates monthly aggregated `Sales` and `Order-Line Profit` forecasts with uncertainty intervals, clearly badged in the UI as **Experimental** until validated against baselines on the active dataset. |
-| **FR-V3-02** | **Chronological Train-Test Split Evaluation** | Evaluates forecasting models strictly on chronological splits (e.g., earlier months for training, final `6`–`12` months for holdout testing—never random shuffling) and reports `MAE`, `RMSE`, and `sMAPE`/`MAPE` (with zero-guard). |
-| **FR-V3-03** | **Baseline Model Comparison** | Benchmarks every forecasting model side-by-side against simple baselines (**Seasonal Naive** and **Trailing Moving Average**) on the same holdout window and surfaces whether the model outperforms the baselines. |
-| **FR-V3-04** | **Advanced Business Insights** | Extracts trend/seasonality decomposition and anomalous month detection from aggregated series with explicit data-sufficiency and non-causality caveats. |
+| **FR-V2-01** | **Profit Doctor Diagnostics (`NF-03`)** | Consumes the shared `DiagnosticInsightEngine` over active `FilterState` to diagnose margin bleeders, high-loss sub-categories, extreme discount tiers, losing `(Product ID, Product Name)` groups, and shipping lag drags with severity (`critical | warning | info`) and exact observed metrics (`kind="loss_diagnosis"`). |
+| **FR-V2-02** | **Automated Business Insights (`FU-03`)** | Consumes the shared `DiagnosticInsightEngine` to surface deterministic narrative insights (revenue/loss Pareto concentration, top/bottom variance drivers, period-over-period shifts, and anomaly callouts) strictly using observational, non-causal language (`kind="driver_insight"`). *(V3 adds lightweight seasonal decomposition callouts.)* |
+| **FR-V2-03** | **Statistical Anomaly Detection (`NF-06`)** | Extends V1 rule anomalies with pure NumPy/Pandas statistical outlier checks using Median/MAD Modified Z-score (`|M_i| > 3.5` when `MAD > 0`, falling back to `IQR` fences `[Q1 - 1.5·IQR, Q3 + 1.5·IQR]` when `MAD == 0`, requiring `n >= 12`) across filtered order-line margins, discounts, shipping lead time, and monthly series (`read-only` flagging; never deletes rows). |
+| **FR-V2-04** | **Discount What-If Simulator (`PF-01`)** | Uses the shared `SimulationEngine` on an immutable `SessionStore` DF copy to apply hypothetical discount caps (`0 <= d_max <= 1`) over reconstructed list prices ($L_i = \text{Sales}_i / (1 - D_i)$ for $D_i < 1$, holding residual $C_i = \text{Sales}_i - \text{Profit}_i$ constant), reporting projected KPI deltas alongside mandatory static-demand assumptions (`AC-09`: `0%` cap change `== $0.00` delta). |
+| **FR-V2-05** | **Reverse Profit Calculator (`NF-07`)** | Solves analytically/monotonically over the exact `SimulationEngine` (`PF-01`) kernel to compute the required discount cap $d_{\max}^*$ or sales uplift `%` to reach a target profit margin `%` or target USD profit (`<= $0.01` reconciliation with forward simulation), guarding $D_i = 1.0$ and reporting infeasibility cleanly when discount reduction alone cannot reach target. |
+| **FR-V2-06** | **Business Recommendations & Profit Recovery Engine (`PF-02` + `NF-05`)** | Unified recommendation and recovery service ranking threshold-triggered, non-causal review candidates (`Sub-Category` negative margins, high-loss SKUs, high-discount tiers) and computing bounded hypothetical recovery deltas via `SimulationEngine` (`PF-01`), explicitly labeled **estimated hypothetical exposure — never guaranteed recovery**. |
+| **FR-V2-07** | **Conditional True Profit Calculator (`NF-04`)** | Opt-in calculator **enabled strictly when** the dataset supplies optional expense columns mapped via `NF-01` OR the user supplies explicit incremental post-line overhead (`fixed_overhead_usd`, `payment_fee_pct`, `ad_spend_usd`) AND confirms expenses are not already deducted from `Profit` (`confirm_expenses_not_already_deducted=true`). Blocks hypothetical COGS fabrication/double-counting on `Sample - Superstore.csv` and preserves zero-denominator margin guards. |
+
+### Version 3 — Lightweight Experimental Forecasting (`PLANNED`)
+
+| ID | Requirement | Details |
+| :--- | :--- | :--- |
+| **FR-V3-01** | **Experimental Monthly Forecasting (`PF-03`)** | Generates monthly aggregated `Sales` and `Order-Line Profit` forecasts with uncertainty intervals using lightweight pure-NumPy/Pandas exponential smoothing (**Holt-Winters / ETS**) compatible with the `512 MB` free tier, requiring minimum series depth (`>= 18` contiguous months for `period=12`, cleanly declining shorter datasets) and always rendering **`Experimental`** badges. |
+| **FR-V3-02** | **Chronological Train-Test Split Evaluation (`PF-03`)** | Evaluates forecasting models strictly on chronological holdout splits (final `6`–`12` months held out; never random shuffling) reporting `MAE`, `RMSE`, and `sMAPE` (explicit zero-denominator guard). |
+| **FR-V3-03** | **Lightweight Baseline Model Comparison (`PF-03`)** | Benchmarks forecasts side-by-side against lightweight baselines (**Seasonal Naive** and **Trailing Moving Average**) on the identical holdout window and surfaces transparently whether smoothing outperforms baselines. |
+| **FR-V3-04** | **V3 Seasonal Residual Insights (`FU-03` + `NF-06`)** | Extracts lightweight pure-NumPy seasonal/trend residual spikes from sufficiently long monthly series (`>= 18` months) feeding the shared insight/anomaly contract with data-sufficiency and non-causality caveats. |
 
 ---
 
@@ -127,7 +141,8 @@ All analytical results in `FR-V1-*`, `FR-V2-*`, and `FR-V3-*` must be **computed
 | **NFR-03** | **Source Data Immutability** | `backend/data/Sample - Superstore.csv` must only be opened read-only and must never be modified, overwritten, or deleted by the application. |
 | **NFR-04** | **Usability & Transparency** | All metrics, errors, warnings, and disclaimers must appear in plain English, distinguish order-line profit from net profit, and handle zero-row filter states gracefully. |
 | **NFR-05** | **Hybrid Cloud & Local REST Architecture** | Frontend communicates over same-origin `/api` HTTPS REST in cloud deployment (e.g., Pages Functions reverse proxy or custom-domain subdomain) and HTTP/JSON REST via Vite `/api` proxy in local dev, backed by PostgreSQL without unnecessary distributed/microservice complexity. |
-| **NFR-06** | **Maintainability & Reproducibility** | Modular separation of ingestion, validation, cleaning, KPI calculation, simulation, and forecasting services; deterministic cleaning/splitting behavior with automated unit and API tests. |
+| **NFR-06** | **Maintainability & Reproducibility** | Modular separation of ingestion, validation, cleaning, KPI calculation, and shared V2/V3 extension engines (no duplicate analytics math); deterministic behavior with automated unit and API tests. |
+| **NFR-07** | **Responsive & Print UI (`FU-04`)** | All V1–V3 analytical surfaces render cleanly without horizontal viewport overflow across desktop (`>= 1280px`), tablet (`768px–1279px`), and mobile (`320px–767px`), enforce WCAG 2.1 AA contrast & keyboard navigation, and preserve `@media print` layouts. |
 
 ---
 
@@ -151,7 +166,7 @@ All analytical results in `FR-V1-*`, `FR-V2-*`, and `FR-V3-*` must be **computed
 5. **Configure Duplicate & Filter State & Explore Dashboard:** User sets duplicate handling (`Include` vs `Exclude`), slices global filters (`Order Date`, `Region`, `State`, `Category`, `Sub-Category`, `Segment`, `Ship Mode`, `Discount`, `Profit Sign`), and reviews synchronized KPIs, charts, and server-paginated tables.
 6. **Export, Manage Profile or Delete Account:** User exports authorized filtered CSV/JSON/Print reports, updates profile/password in `/profile`, deletes datasets, permanently deletes their account (`DELETE /api/auth/account`), or logs out.
 
-*(V2 adds saving/reloading sessions via DB History and running the What-If Simulator; V3 adds Experimental Monthly Forecasting with chronological baseline evaluation.)*
+*(Phase 8 adds Matrix, Health Score, Lineage & Responsive UI; Phase 8B adds Smart Mapping & Excel; V2 adds Profit Doctor/Insights, Anomalies, Recommendations/Recovery, Forward/Reverse Simulators, and Conditional True Profit without Saved History DB tables; V3 adds Lightweight Experimental Monthly Forecasting.)*
 
 ---
 
@@ -253,14 +268,16 @@ Validation is **schema-based** (not tied to `Sample - Superstore.csv` filename, 
 | **AC-06** | **Cross-Component Filter Consistency:** Applying any combination of filters updates KPI cards, monthly trends, category/region charts, discount tiers, loss-making tables, and **filtered report exports** so totals across all views reconcile identically. | End-to-end integration test comparing dashboard API totals vs. exported CSV/report totals under active filters. |
 | **AC-07** | **Edge-Case & Export Safety:** Zero-matching filters and net-negative/zero sales slices (`Total Sales <= 0`) return `Margin = N/A` (no `NaN`, `500` error, or inverted positive margin); single-row CSV loads cleanly; CSV export neutralizes `=CMD(...)` formula payloads while keeping `-12.06` numeric intact. | Unit & API edge-case tests. |
 | **AC-08** | **Source Integrity & Secure Logging:** Original `backend/data/Sample - Superstore.csv` retains exact byte size (`2,287,806` bytes) and SHA-256 hash before/after full workflow; `backend/logs/` contains structured event entries with zero customer PII. | Post-test file checksum verification and log-content assertion test. |
-| **AC-09** | **V2 What-If Transparency:** What-If discount simulator displays explicit assumptions alongside projected numbers, never alters stored historical records, and reconciles `0%` change to `0.00` delta. | V2 functional & unit tests. |
-| **AC-10** | **V3 Forecasting Validation:** Forecasting executes strict chronological train-test splits (no future leakage), computes `MAE`, `RMSE`, and `sMAPE`/`MAPE` alongside Seasonal Naive and Moving Average baselines, and displays the **Experimental** badge. | V3 automated backtest verification test. |
+| **AC-09** | **V2 Simulator, Reverse Solver, Recommendations & Conditional True Profit (`PF-01`, `NF-07`, `PF-02`, `NF-05`, `NF-03`, `FU-03`, `NF-06`, `NF-04`):** Forward and reverse solvers reconcile identically (`|Forward(Reverse(target)) - target| <= 0.01`, `0%` cap delta `== 0.00`), recommendations/insights preserve non-causal non-guaranteed copy, MAD/IQR outlier checks handle zero-MAD safely, and `True Profit Calculator` rejects double-counting (`422`) and blocks cost fabrication when expense data is absent. | V2 Pytest math & unit test suite. |
+| **AC-10** | **V3 Lightweight Forecasting (`PF-03`):** Forecasting executes strict chronological train-test splits (`>= 18` months guard, no future leakage), computes zero-guarded `MAE`, `RMSE`, and `sMAPE` alongside `Seasonal Naive` and `Trailing Moving Average` baselines, fits cleanly within `CLOUD_512MB_DEMO` RSS bounds, and displays the **Experimental** badge. | V3 Pytest backtest & memory RSS verification. |
 | **AC-11** | **Registration, Strong Password Policy & Login Security:** Valid registration hashes passwords with Argon2id (never plaintext), supports long passphrases (`15–128` chars) without forced composition rules, rejects `<15` / `>128`-char, context-matching, or offline-blocklisted compromised passwords (`422`), sets an `HttpOnly`, `SameSite=Lax` cookie on login, returns uniform `401` on bad email/password, and enforces `429` rate limiting on repeated failures. | Pytest auth API + security regression tests. |
 | **AC-12** | **Endpoint Protection & Dataset Ownership Isolation:** Unauthenticated requests to `/api/datasets/*` return `401`; User B accessing, filtering, deleting, or exporting User A's `dataset_id` returns `403` without data leakage; loading `Sample - Superstore.csv` creates isolated per-user sessions without modifying the source CSV. | Pytest multi-user IDOR & export authorization tests. |
 | **AC-13** | **Session Lifecycle, Email Verification & Password Recovery:** Unverified accounts cannot upload (`403`); verification (`24h`) and reset (`15m`) tokens work once via `POST` only and ignore email prefetchers; logout/password change/password reset revoke target/all `auth_sessions` in PostgreSQL; local CLI reset remains available in offline dev. | Pytest PostgreSQL auth & email mock tests. |
 | **AC-14** | **CSRF, Host-Only Cookie Policy & Log Privacy:** Cross-origin/missing-header mutations and unauthenticated proxy-header spoofing are rejected (`403`); `COOKIE_SECURE=true` and `host-only` cookie (`no Domain=`) are enforced in production; logs contain zero secrets, tokens, or emails. | Pytest CSRF, proxy, config, and log-audit tests. |
 | **AC-15** | **Quota Enforcement, Account Deletion & Storage Consistency:** Concurrent uploads respect per-user count/byte quotas in PostgreSQL; failed R2 deletes queue in `pending_blob_deletions` and clear on sweep; `DELETE /api/auth/account` cascades DB state and purges user blobs cleanly. | Pytest PostgreSQL + mocked/local blob consistency tests. |
 | **AC-16** | **Tier Memory Verification (`CLOUD_512MB` vs `CLOUD_2GB`):** Runtime RSS stress test measures real peak RSS under concurrent auth, ingestion, and export and proves the deployed tier limits remain safely below container RAM without OOM kill. | Pytest / load-profile memory RSS benchmark. |
+| **AC-17** | **Phase 8 Enhancements (`NF-12`, `FU-01`, `FU-02`, `FU-04`):** Profitability Matrix quadrant classifications match `/dashboard` product aggregates under `FilterState`; Data Health Score reproduces deterministic weighted sub-scores from existing summary counts without altering raw metrics; Data Lineage manifest records SHA-256 + transformation stages without PII; Desktop/Tablet/Mobile viewports maintain zero horizontal overflow. | Phase 8 Pytest + Vitest + Chrome responsive E2E tests. |
+| **AC-18** | **Phase 8B Smart Mapping & Excel (`NF-01`, `NF-02`):** Ambiguous headers prompt explicit user confirmation before ingestion; `.xlsx` parsing enforces ZIP/XML decompression limits, blocks macro/XXE/legacy `.xls`, rejects formula error cells (`#REF!`, `#DIV/0!`), preserves leading ZIP zeros after UTF-8 CSV normalization, and keeps `CLOUD_512MB_DEMO` peak RSS `< 512 MB`. | Phase 8B Pytest security/bomb + Vitest + RSS tests. |
 
 ---
 
@@ -292,15 +309,11 @@ Validation is **schema-based** (not tied to `Sample - Superstore.csv` filename, 
 | **Version 1 — MVP** | Monthly sales & order-line profit trends | **Medium** | Reveals growth and seasonality dynamically |
 | **Version 1 — MVP** | Unified interactive filters (including duplicate toggle) | **High** | Ensures consistent slicing across every view |
 | **Version 1 — MVP** | Privacy-safe filtered report export (CSV + summary report) | **Medium** | Enables auditable sharing matching active filters |
-| **Version 2 — Advanced** | Persistent analysis history schema (`PostgreSQL` Alembic expansion) | **High (V2)** | Persists cleaned runs and duplicate decisions beyond temp TTL |
-| **Version 2 — Advanced** | Analysis history | **Medium (V2)** | Lets users revisit and compare past CSV runs |
-| **Version 2 — Advanced** | Evidence-based business recommendations (non-causal) | **Medium (V2)** | Surfaces threshold-backed review candidates safely |
-| **Version 2 — Advanced** | What-If discount simulator with documented assumptions | **High (V2)** | Supports pricing scenario exploration transparently |
-| **Version 3 — Intelligent** | Experimental monthly sales & order-line profit forecasting | **High (V3)** | Adds forward-looking time-series capability safely |
-| **Version 3 — Intelligent** | Chronological train-test split evaluation (`MAE`, `RMSE`, `sMAPE`) | **High (V3)** | Prevents data leakage and quantifies forecast error |
-| **Version 3 — Intelligent** | Baseline comparison (Seasonal Naive & Moving Average) | **High (V3)** | Proves whether forecasting models add real value |
-| **Version 3 — Intelligent** | Advanced business insights (decomposition & anomalies) | **Low (V3)** | Deepens seasonal and anomaly diagnostics |
+| **Version 1 — MVP (Phase 8)** | Interactive Dashboard, Inspector & Filtered Exports + **`FU-04`** (Responsive UI), **`NF-12`** (Profitability Matrix), **`FU-01`** (Data Health Score), **`FU-02`** (Data Lineage) | **High** | Delivers complete V1 decision workspace with `0` new deps and verified metrics |
+| **Version 1 — MVP (Phase 8B)** | **`NF-01`** (Smart Column Mapping w/ confirmation) & **`NF-02`** (Secure Excel `.xlsx` support via `openpyxl`) | **High** | Unlocks real-world Excel & custom-header onboarding safely before V2 |
+| **Version 2 — Advanced** | Shared Engines (`NF-03` Profit Doctor + `FU-03` Business Insights + `NF-06` MAD/IQR Anomalies; `PF-02` + `NF-05` Recommendations & Recovery; `PF-01` + `NF-07` Forward/Reverse Simulator; conditional `NF-04` True Profit Calculator) *(Saved History excluded)* | **High (V2)** | Consolidates diagnostic, simulation & conditional expense math with `0` new deps |
+| **Version 3 — Intelligent** | **`PF-03`** Lightweight Forecasting + Chronological Evaluation (`MAE`, `RMSE`, `sMAPE`) vs Baselines + V3 seasonal residual insights (`FU-03`/`NF-06`) | **High (V3)** | Forward-looking series evaluation engineered safely for `512 MB` free-tier limits |
 
 ---
 
-**Next Step:** Awaiting user review and approval of `docs/requirements.md` before proceeding to **Technology Stack Selection**.
+**Scope Status:** Updated requirements baseline incorporating all 15 approved features/updates (`NF-01`–`NF-07`, `NF-12`, `FU-01`–`FU-04`, `PF-01`–`PF-03`) while excluding unapproved Saved History. Phases 1–7 remain implemented baseline; Phase 8+ remains **PLANNED ONLY**.

@@ -1,4 +1,5 @@
 import { Alert, Badge, Card } from "../ui/index.js";
+import DataHealthScoreCard from "./DataHealthScoreCard.jsx";
 import { formatBytes, formatDateTime, formatNumber } from "../../utils/formatters.js";
 
 function statusTone(status) {
@@ -103,6 +104,8 @@ export default function ValidationSummaryCard({ dataset }) {
             </ul>
           </Alert>
         )}
+
+        <DataHealthScoreCard dataHealth={dataset.data_health} />
       </div>
     </Card>
   );

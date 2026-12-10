@@ -25,6 +25,12 @@
   .pl-table-wrap {
     overflow: visible !important;
   }
+
+  .pl-filter-card,
+  .pl-tab-strip,
+  .pl-pagination {
+    display: none !important;
+  }
 }
 
 .print-only {

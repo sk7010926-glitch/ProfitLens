@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
-import { Alert, Badge, Button } from "../ui/index.js";
+import { Alert, Badge, Button, LoadingSkeleton } from "../ui/index.js";
 import { useAuth } from "../../context/AuthContext.jsx";
 import { useDataset } from "../../context/DatasetContext.jsx";
 import { useFilters } from "../../context/FilterContext.jsx";
@@ -142,7 +142,15 @@ export default function AppShell() {
             <Alert tone="info">Waking analytics server (up to ~60s on free tier)...</Alert>
           </div>
         )}
-        <Outlet />
+        <Suspense
+          fallback={
+            <div className="pl-card">
+              <LoadingSkeleton rows={6} />
+            </div>
+          }
+        >
+          <Outlet />
+        </Suspense>
       </main>
     </div>
   );

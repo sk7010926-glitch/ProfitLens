@@ -18,12 +18,12 @@
 | **Frontend Hosting (Online)** | **Cloudflare Pages** (Free `$0/mo` + Pages Function `/api/*` proxy) | MVP (V1) | Commercial use allowed on Free tier; unlimited static asset bandwidth; Node `22.x`/`24.x` support; zero-cost same-origin `/api` proxy on `*.pages.dev`. *(Vercel Hobby rejected: non-commercial only.)* |
 | **Backend API** | **Python + FastAPI (+ Uvicorn)** on **Render** (`Free` `$0` demo / `1c-2g` `$25/mo` prod) or **Railway Hobby** (`$5/mo+`) | MVP (V1) | Matches `docs/project-rules.md` (`backend/`), built-in Pydantic validation (`SEC-05`), cookie auth dependencies, `UploadFile` streaming, and native Python `3.13` PaaS deployment. |
 | **Auth & Hashing** | **Host-Only `HttpOnly` Cookie Sessions + `argon2-cffi` + `email-validator`** | MVP (V1) | OWASP-recommended Argon2id (`passlib` rejected due to Python `3.13` breakage), server-side session revocation, and modern `15–128` char passphrase validation (`TOTP` / `2FA` deferred to future versions). |
-| **Data Processing** | **Pandas + NumPy** | MVP (V1) | Handles `utf-8`, `utf-8-sig`, and `cp1252` CSV decoding, string-typed 5-digit ZIP padding, whitespace cleanup, and vectorized KPI/groupby math. |
+| **Data Processing** | **Pandas + NumPy** (+ **`openpyxl`** in Phase 8B for `.xlsx`) | MVP (V1 / Phase 8B) | Handles `utf-8`, `utf-8-sig`, and `cp1252` CSV decoding, string-typed 5-digit ZIP padding, whitespace cleanup, vectorized KPI/groupby math, and bounded read-only `.xlsx` worksheet conversion (`NF-02`). |
 | **Report Export** | **Server-safe CSV / JSON + Browser Print-to-PDF (`@media print`)** | MVP (V1) | Zero extra PDF binary dependencies; keeps vector Recharts sharp and guarantees authorized exports match filtered dashboard state (`FR-V1-11`, `SEC-03`). |
 | **Primary Database** | **PostgreSQL 16+** (**Neon** Free `$0/mo` cloud; local Docker/Postgres dev & CI) via **`SQLAlchemy 2.x` + `Alembic` + `psycopg[binary]`** | MVP (V1)–V3 | Durable multi-user ACID storage across PaaS restarts (`Render Free DB` 30-day delete & `Supabase` 7-day manual pause rejected); supports real PostgreSQL integration tests in CI/local dev. |
 | **Dataset Blob Storage** | **Cloudflare R2** (`$0/mo` up to `10 GB`, card required) via `boto3`, or **Local `backend/tmp/`** (dev) / **Ephemeral Fallback** | MVP (V1) | Preserves cleaned datasets across ephemeral container restarts (`$0` egress); card-free demos fallback to container temp + `404` re-upload recovery. |
 | **Transactional Email** | **Resend** (verified custom domain, `3,000/mo` free) or **Brevo** (`300/day` free without custom domain) + `ConsoleEmailAdapter` (dev) | MVP (V1) | Supports `24h` email verification and `15m` password recovery cleanly across no-domain (`Brevo`) and custom-domain (`Resend`) setups. |
-| **Forecasting & Evaluation** | **Statsmodels + scikit-learn (metrics) + NumPy/Pandas baselines** | V3 | Purpose-built seasonal time-series models (Holt-Winters/ETS, SARIMAX) with confidence intervals, evaluated chronologically against Seasonal Naive and Moving Average baselines. |
+| **Forecasting & Evaluation** | **Lightweight Pure NumPy / Pandas Forecasting & Baselines** *(Seasonal Naive, Moving Average, Holt-Winters ES)* | V3 | Zero heavy `scipy`/`statsmodels` RSS tax (`~80–150 MB` saved), keeping `CLOUD_512MB_DEMO` well under `512 MB` RAM while supporting chronological splits (`MAE`, `RMSE`, `sMAPE`) and uncertainty intervals (`D-05`). *(Optional `statsmodels`/`scikit-learn` deferred strictly unless `CLOUD_2GB_PROD` tier is selected.)* |
 | **Testing & CI/CD** | **Pytest (`httpx` + PostgreSQL 16)**, **Vitest + RTL**, **GitHub Actions** | MVP–V3 | Runs real PostgreSQL integration tests and React build/unit tests on PRs before auto-deploying `main`. |
 | **Dev Orchestration** | **Concurrently** (root `npm run dev`) | MVP (V1) | Explicitly required by `docs/project-rules.md` Rule 6 to launch `frontend/` and `backend/` from one Windows terminal. |
 | **Version Control** | **Git + GitHub** | MVP–V3 | Tracks documentation, modular source code, and regression fixtures while ignoring `.venv/`, `node_modules/`, logs, temp files, and local `.db` files. |
@@ -51,7 +51,7 @@
 | :--- | :--- | :--- |
 | **Expected Scale (`<= 25 MB`, `~10k–100k` rows)** | Processes `9,994` rows in tens of milliseconds (well under `5s` load and `500ms` query targets in `NFR-02`). | Faster on multi-million-row datasets, which is unnecessary optimization for `<= 25 MB` local CSVs. |
 | **CSV & Quirks (`VAL-02`, `DC-01`–`DC-03`)** | Mature `encoding=` support (`utf-8-sig`, `utf-8`, `cp1252`), `dtype={"Postal Code": str}`, and simple `.str` cleaning. | Polars `read_csv` primarily targets UTF-8/UTF-8-lossy and often requires decoding `cp1252` in Python first. |
-| **V3 Forecasting Integration** | Native input format for `statsmodels` and `scikit-learn`. | Requires `.to_pandas()` conversion before passing series to `statsmodels`. |
+| **V3 Forecasting Integration** | Direct NumPy/Pandas series arrays power lightweight `Seasonal Naive`, `Moving Average`, and `Holt-Winters` forecasting (`D-05`) without extra heavy imports on `512 MB` tiers. | Requires `.to_pandas()` or custom array conversion before series modeling. |
 | **Learning Curve & Ecosystem** | Industry-standard tabular API with broad debugging examples. | Expression API is great for big data, steeper for simple retail aggregations. |
 
 **Decision:** **Pandas + NumPy** — simplest, best-aligned fit for `cp1252`/ZIP cleaning, `<= 100k`-row performance, and V3 statistical integration.
@@ -78,7 +78,7 @@
 | **MVP Complexity** | `useState` / `useReducer` / `Context` cleanly holds dataset metadata, global filter object, and duplicate toggle. | Adds an extra dependency for a small set of shared values. |
 | **Learning Curve** | Zero external library concepts; standard React hooks only. | Very small API, useful mainly when many independent widgets subscribe to frequent updates. |
 
-**Decision:** **React built-in state** for MVP (`V1`), keeping the door open to introduce **Zustand** in `V2`/`V3` only if simulator sliders, history views, and forecasting controls create nested state complexity.
+**Decision:** **React built-in state** for MVP (`V1`), keeping the door open to introduce **Zustand** in `V2`/`V3` only if simulator sliders and forecasting controls create nested state complexity.
 
 ---
 
@@ -117,14 +117,14 @@
 
 ---
 
-### 2.7 Forecasting for V3: Statsmodels vs. scikit-learn
+### 2.7 Forecasting for V3: Lightweight NumPy/Pandas vs. Heavy `statsmodels`/`scikit-learn` (`D-05`)
 
-| Criterion | Statsmodels + scikit-learn Metrics (Selected for V3) | Pure scikit-learn ML Regression |
+| Criterion | Lightweight NumPy / Pandas (Selected for V3 Base) | `statsmodels` + `scikit-learn` |
 | :--- | :--- | :--- |
-| **Data Shape (`48` monthly points)** | Classical exponential smoothing (**Holt-Winters / ETS**) and **SARIMAX** work reliably on short seasonal monthly series (`period=12`) and produce confidence intervals (`FR-V3-01`). | Tree/ensemble ML models struggle on `36` training months and cannot extrapolate upward trends cleanly without custom lag features. |
-| **Baseline Benchmarking (`FR-V3-03`)** | Seasonal Naive and Trailing Moving Average implemented directly in NumPy/Pandas; `scikit-learn` (or NumPy) computes `MAE`, `RMSE`, and `sMAPE`. | Good for evaluation metrics and simple linear trend baselines. |
+| **`512 MB` Free-Tier RAM (`CLOUD_512MB_DEMO`)** | Adds **`0` extra dependencies** and **`< 5 MB` transient RSS** on top of existing Phase 6 baseline (`159–196 MB`). Keeps free-tier hosting OOM-safe. | Importing `statsmodels` + `scipy` + `scikit-learn` adds `~80–150 MB` permanent RSS (`~315–350 MB`), risking Render Free `512 MB` OOM kills. |
+| **Algorithm Clarity (`FR-V3-01`–`03`)** | Implements transparent **Seasonal Naive** ($y_{t-12}$), **Trailing Moving Average**, pure-NumPy **Holt-Winters / Exponential Smoothing**, and zero-guarded `MAE`/`RMSE`/`sMAPE` cleanly for monthly series (`>= 18` months). | Useful only if advanced SARIMAX is explicitly promoted later on `CLOUD_2GB_PROD` (`1–2 GB` tier) after `CLOUD-MEM-TEST-02`. |
 
-**Decision:** **Statsmodels** for seasonal time-series forecasting, paired with **NumPy/Pandas** simple baselines (**Seasonal Naive** and **Trailing Moving Average**) and **scikit-learn** (or lightweight NumPy functions) for standardized evaluation metrics.
+**Decision (`D-05`):** **Lightweight pure NumPy/Pandas forecasting and baselines** as the V3 baseline so `CLOUD_512MB_DEMO` (`₹0`) remains safe without heavy `scipy`/`statsmodels` imports. *(Full `statsmodels`/`scikit-learn` remains optional/deferred strictly to `CLOUD_2GB_PROD` if warranted.)*
 
 ---
 
@@ -160,12 +160,15 @@ No dependencies are installed in this phase. Below is the planned separation so 
   - Runtime: `fastapi`, `uvicorn[standard]` (or `uvicorn`), `python-multipart`, `pandas`, `numpy`, `sqlalchemy`, `alembic`, `psycopg[binary,pool]`, `argon2-cffi`, `email-validator`, `boto3` (Cloudflare R2 S3 client), `httpx` (also used for Resend/Brevo REST email API calls)
   - Test: `pytest`, `httpx` (required by FastAPI `TestClient`)
 
-### Version 2 — Additional Dependencies (Advanced Features)
-- **Backend:** None required for DB access (`sqlalchemy` + `alembic` already active in V1).
-- **Frontend:** Optional `zustand` *only if* V2 simulator/history state becomes cumbersome with React Context.
+### Version 1 — Phase 8B Extension Dependency
+- **Backend (`backend/requirements.txt`):** **`openpyxl>=3.1.5`** (MIT, `₹0`) — strictly for bounded read-only `.xlsx` (`read_only=True, data_only=True, keep_vba=False`) worksheet conversion in `NF-02` *(added only when Phase 8B begins after owner approval)*.
 
-### Version 3 — Additional Dependencies (Intelligent / Forecasting Features)
-- **Backend:** `statsmodels` (ETS / Holt-Winters / SARIMAX), `scikit-learn` (regression baselines & error metrics; `scipy` is installed automatically as a dependency of `statsmodels`/`scikit-learn`).
+### Version 2 — Additional Dependencies (Shared Engines)
+- **Backend:** **None (`0` extra packages)** — `NF-03` (`Profit Doctor`), `FU-03` (`Business Insights`), `NF-06` (`MAD/IQR Anomalies`), `PF-01` + `NF-07` (`Simulator` + `Reverse Solver`), `PF-02` + `NF-05` (`Recommendations` + `Recovery`), and `NF-04` (`Conditional True Profit`) run entirely on existing **NumPy + Pandas**. *(Saved Analysis History DB schema is excluded per owner decision.)*
+- **Frontend:** **None (`0` extra packages)** — React state/Context + Recharts handle all V2 UI views.
+
+### Version 3 — Additional Dependencies (Lightweight Forecasting — `D-05`)
+- **Backend:** **None required by default** — Lightweight baselines (`Seasonal Naive`, `Trailing Moving Average`) and pure-NumPy `Holt-Winters` / seasonal residual decomposition execute using existing **NumPy + Pandas** to protect the `512 MB` demo profile. *(Heavier `statsmodels`/`scikit-learn` remain optional for verified `CLOUD_2GB_PROD` instances only.)*
 
 ---
 
@@ -190,7 +193,7 @@ Because no packages have been installed yet, exact version pins, `win_amd64` pre
   - `pandas` (`>=2.2.3`) & `numpy` (`>=2.1.0`) — verify prebuilt Windows `cp313` `win_amd64` wheels so no Microsoft C++ Build Tools compiler is needed.
   - `sqlalchemy` (`>=2.0.36`), `alembic` (`>=1.14`), `psycopg[binary,pool]` (`>=3.2`, official `cp313` Windows & Linux binary wheels verified in docs; verify install-time).
   - `argon2-cffi` (`>=23.1.0`), `email-validator` (`>=2.2.0`), `boto3` (`>=1.35`) — verify `cp313` `win_amd64` wheels at install time (documented Argon2 fallback: stdlib `hashlib.scrypt` or `bcrypt >= 4.2`).
-  - `statsmodels` (`>=0.14.4`) & `scikit-learn` (`>=1.6.0`) for V3 — verify `cp313` binary wheels on Windows/Linux before V3 implementation.
+  - **`openpyxl`** (`>= 3.1.5`) for Phase 8B `.xlsx` parsing — verify pure-Python wheel on Windows/Linux before Phase 8B *(zero extra V2/V3 ML dependencies required on `CLOUD_512MB_DEMO` per `D-05`; `statsmodels`/`scikit-learn` remain optional for verified `CLOUD_2GB_PROD` only)*.
 - **Database & Hosting Verification:** Verify local PostgreSQL 16+ (Docker Desktop or native Windows Postgres) for integration tests, plus Cloudflare Pages `NODE_VERSION=24.18.0` (or `22.x` fallback) and Render/Railway deploy build logs.
 
 ---
@@ -253,9 +256,9 @@ Per `docs/project-rules.md` Rule 6 & Rule 7, the root directory (`ProfitLens/`) 
 
 | Tier | Final Approved Candidate Stack |
 | :--- | :--- |
-| **MVP (V1)** | **Frontend:** React.js (18.3.x recommended) + `react-router-dom` + Vite + JS + CSS + Recharts + `@media print`, hosted on **Cloudflare Pages** (with `/api/*` Pages Function reverse proxy)<br>**Backend:** Python (`3.13.x`) + FastAPI + Uvicorn + **PostgreSQL 16+ (`Neon` Free / local Postgres)** + `SQLAlchemy 2.x` + `Alembic` + `psycopg[binary,pool]` + `argon2-cffi` + `email-validator` + `boto3` (**Cloudflare R2** / local `tmp/`) + **Brevo/Resend** + Pandas + NumPy + `python-multipart`, hosted on **Render** (`Free` demo / `1c-2g` prod) or **Railway Hobby**<br>**Testing & CI/CD:** Pytest (`httpx` + PostgreSQL 16) + Vitest + React Testing Library + `concurrently` (`npm run dev`) + GitHub Actions |
-| **Advanced (V2)** | Extend **PostgreSQL** via `Alembic` for persistent analysis history & duplicate preferences; optional **Zustand** if UI state complexity warrants it. |
-| **Intelligent (V3)** | Add **Statsmodels** (Holt-Winters/ETS, SARIMAX) + **scikit-learn** alongside pure NumPy/Pandas **Seasonal Naive** and **Moving Average** baselines. |
+| **MVP (V1 — Phases 1–8 & 8B)** | **Frontend:** React `18.3.1` + `react-router-dom` + Vite + JS + CSS + Recharts + `@media print`, hosted on **Cloudflare Pages** (`/api/*` Proxy)<br>**Backend:** Python `3.13.7` + FastAPI + Uvicorn + **PostgreSQL 16 (`Neon` / local)** + `SQLAlchemy 2.x` + `Alembic` + `psycopg[binary,pool]` + `argon2-cffi` + `email-validator` + `boto3` + **Brevo/Resend** + Pandas + NumPy + `python-multipart` *(+ **`openpyxl`** in Phase 8B for `.xlsx`)* |
+| **Advanced (V2 — Shared Engines)** | **Zero new packages** (`NumPy` + `Pandas` shared `insight_engine`, `recommendations_service`, `simulation_service`, `true_profit_service`; Saved History excluded) |
+| **Intelligent (V3 — Lightweight Forecasting)** | **Zero new mandatory packages** (`NumPy` + `Pandas` Seasonal Naive, Moving Average & lightweight Holt-Winters protecting `512 MB` RAM; `statsmodels`/`scikit-learn` optional on `CLOUD_2GB_PROD` only) |
 
 This stack is the simplest, Windows-safe, offline-capable architecture that satisfies every V1–V3 requirement in `docs/requirements.md` and every rule in `docs/project-rules.md` without premature complexity.
 

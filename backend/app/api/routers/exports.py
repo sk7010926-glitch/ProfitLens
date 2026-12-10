@@ -53,6 +53,7 @@ def export_filtered_json(
     dataset: DatasetSession = Depends(require_owned_dataset),
     session_store: SessionStore = Depends(get_session_store),
     concurrency: ConcurrencyGuards = Depends(get_concurrency_guards),
+    blob_store: DatasetBlobStore = Depends(get_blob_store_dep),
 ) -> Response:
     """Download filtered JSON analytics summary aligned with /dashboard."""
     raw_json = build_filtered_json_summary(
@@ -61,6 +62,7 @@ def export_filtered_json(
         trend_granularity=payload.trend_granularity,
         session_store=session_store,
         concurrency=concurrency,
+        blob_store=blob_store,
     )
     return Response(
         content=raw_json,

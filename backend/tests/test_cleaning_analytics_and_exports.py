@@ -601,3 +601,114 @@ def test_lru_rehydration_active_reader_pin_and_memory_profiles_mem_02_03_04_clou
     local_rss = psutil.Process(os.getpid()).memory_info().rss / (1024 * 1024)
     print(f"[MEM-TEST-02 100k E2E] elapsed_ms={total_ms:.0f} rss_mb={local_rss:.2f}")
     assert local_rss < 512.0
+
+
+def test_phase8_matrix_health_score_and_lineage_tc_p8_01_03(pg_phase6_env) -> None:
+    """Verify NF-12 Profitability Matrix, FU-01 Data Health Score & FU-02 Data Lineage."""
+    app, _, _, _ = pg_phase6_env
+    client = TestClient(app)
+
+    _register_and_verify(
+        client,
+        app,
+        email="p8_owner@example.com",
+        full_name="Phase 8 Owner",
+        passphrase="quiet river maple lantern",
+    )
+    builtin = client.post("/api/datasets/builtin", headers=CSRF_HEADERS)
+    assert builtin.status_code == 201
+    detail = builtin.json()
+    ds_id = detail["dataset_id"]
+
+    # FU-01 Data Health Score: original vs cleaned normalization visibility
+    health = detail["data_health"]
+    assert health is not None
+    assert sum(health["formula_weights"].values()) == pytest.approx(1.0)
+    assert 0.0 <= health["overall_score"] <= 100.0
+    assert health["cleaned_score"] > health["overall_score"]
+    assert health["cleaned_sub_scores"]["encoding_hygiene"] == 100.0
+    assert health["deductions"]["postal_codes_needing_padding"] == 438
+    assert "not financial profitability" in health["note"].lower()
+
+    # FU-02 Data Lineage: Original -> Validation -> Cleaning -> Analytics
+    lineage = detail["lineage"]
+    assert [s["stage"] for s in lineage] == [
+        "original_dataset",
+        "validation",
+        "cleaning",
+        "analytics",
+    ]
+    assert (
+        lineage[0]["details"]["source_sha256"]
+        == "58FB59C63089E564D835E4AABE19D371757DE1137A5BF1888243AE386C4B7A97"
+    )
+    assert lineage[2]["details"]["rows_deleted"] == 0
+
+    # NF-12 Profitability Matrix matches /dashboard KPIs identically
+    dash = client.post(
+        f"/api/datasets/{ds_id}/dashboard",
+        headers=CSRF_HEADERS,
+        json={"filters": {"categories": ["Furniture"], "duplicate_mode": "exclude"}},
+    ).json()
+    mat_resp = client.post(
+        f"/api/datasets/{ds_id}/matrix",
+        headers=CSRF_HEADERS,
+        json={"filters": {"categories": ["Furniture"], "duplicate_mode": "exclude"}, "limit": 250},
+    )
+    assert mat_resp.status_code == 200
+    mat = mat_resp.json()
+    assert mat["row_count"] == dash["row_count"]
+    assert mat["returned_points"] <= 250
+    assert sum(mat["quadrant_counts"].values()) == mat["total_product_groups"]
+    q_sales = sum(v["total_sales"] for v in mat["quadrant_totals"].values())
+    q_profit = sum(v["total_profit"] for v in mat["quadrant_totals"].values())
+    assert q_sales == pytest.approx(dash["kpis"]["total_sales"], abs=0.05)
+    assert q_profit == pytest.approx(dash["kpis"]["total_order_line_profit"], abs=0.05)
+    assert sum(m["sales"] for m in mat["matrix_2d"]) == pytest.approx(
+        dash["kpis"]["total_sales"], abs=0.05
+    )
+
+    # Empty filter result |F|==0 handles Matrix cleanly
+    empty_mat = client.post(
+        f"/api/datasets/{ds_id}/matrix",
+        headers=CSRF_HEADERS,
+        json={"filters": {"regions": ["NonExistentRegion"]}},
+    )
+    assert empty_mat.status_code == 200
+    assert empty_mat.json()["total_product_groups"] == 0
+    assert empty_mat.json()["points"] == []
+
+    # JSON export includes Export lineage stage with active filter_echo and zero customer PII
+    exp_json = client.post(
+        f"/api/datasets/{ds_id}/export/json",
+        headers=CSRF_HEADERS,
+        json={"filters": {"regions": ["West"]}},
+    )
+    assert exp_json.status_code == 200
+    exp_payload = exp_json.json()
+    assert exp_payload["lineage"][-1]["stage"] == "export"
+    assert exp_payload["lineage"][-1]["details"]["filter_echo"]["regions"] == ["West"]
+    assert "Claire Gute" not in exp_json.text
+
+    # Clean single-row upload scores 100.0 and unauthorized user receives 403 on /matrix
+    clean_csv = _serialize_csv([_row(**{"Postal Code": "06824"})])
+    up_clean = client.post(
+        "/api/datasets/upload",
+        headers=CSRF_HEADERS,
+        files={"file": ("perfect.csv", clean_csv, "text/csv")},
+    )
+    assert up_clean.status_code == 201
+    assert up_clean.json()["data_health"]["overall_score"] == 100.0
+
+    other = TestClient(app)
+    _register_and_verify(
+        other,
+        app,
+        email="p8_intruder@example.com",
+        full_name="Phase 8 Intruder",
+        passphrase="quiet river maple lantern",
+    )
+    assert (
+        other.post(f"/api/datasets/{ds_id}/matrix", headers=CSRF_HEADERS, json={}).status_code
+        == 403
+    )

@@ -1,5 +1,6 @@
 import * as errorReportApi from "../api/errorReportApi.js";
 import DataCleaningSummaryPanel from "../components/datasets/DataCleaningSummaryPanel.jsx";
+import DataLineagePanel from "../components/datasets/DataLineagePanel.jsx";
 import DatasetListPanel from "../components/datasets/DatasetListPanel.jsx";
 import DatasetLoaderPanel from "../components/datasets/DatasetLoaderPanel.jsx";
 import QuotaBanner from "../components/datasets/QuotaBanner.jsx";
@@ -144,6 +145,7 @@ export default function DatasetPage() {
         <>
           <ValidationSummaryCard dataset={activeDataset} />
           <DataCleaningSummaryPanel dataset={activeDataset} />
+          <DataLineagePanel dataset={activeDataset} />
         </>
       )}
 

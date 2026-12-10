@@ -12,10 +12,16 @@ from app.api.schemas.analytics import (
     DashboardResponse,
     InspectorRequest,
     InspectorResponse,
+    MatrixRequest,
+    MatrixResponse,
 )
 from app.core.concurrency import ConcurrencyGuards
 from app.db.models import DatasetSession
-from app.services.analytics_service import compute_dashboard, compute_inspector
+from app.services.analytics_service import (
+    compute_dashboard,
+    compute_inspector,
+    compute_profitability_matrix,
+)
 from app.services.session_store import SessionStore
 
 router = APIRouter(prefix="/api/datasets", tags=["analytics"])
@@ -56,3 +62,21 @@ def get_inspector(
         ) as df:
             result = compute_inspector(df, req=payload)
     return InspectorResponse(**result)
+
+
+@router.post("/{dataset_id}/matrix", response_model=MatrixResponse)
+def get_profitability_matrix(
+    payload: MatrixRequest,
+    dataset: DatasetSession = Depends(require_owned_dataset),
+    session_store: SessionStore = Depends(get_session_store),
+    concurrency: ConcurrencyGuards = Depends(get_concurrency_guards),
+) -> MatrixResponse:
+    """Compute Sales x Margin profitability quadrant matrix and 2D breakdowns (NF-12)."""
+    with concurrency.acquire("analytics"):
+        with session_store.pin_dataset(
+            dataset_id=dataset.dataset_id, blob_key=dataset.blob_key
+        ) as df:
+            result = compute_profitability_matrix(
+                df, dataset_id=dataset.dataset_id, req=payload
+            )
+    return MatrixResponse(**result)

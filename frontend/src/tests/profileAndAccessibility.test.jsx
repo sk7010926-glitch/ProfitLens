@@ -13,7 +13,7 @@ function jsonResponse(payload, status = 200) {
   });
 }
 
-describe("Profile updates, password change, account deletion, Phase 8 placeholders & responsive menu", () => {
+describe("Profile updates, password change, account deletion & empty-dataset analytics routes", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
   });
@@ -105,7 +105,7 @@ describe("Profile updates, password change, account deletion, Phase 8 placeholde
     });
   }, 15000);
 
-  it("renders Phase 8 placeholder routes for /dashboard and /inspector cleanly", async () => {
+  it("renders empty-dataset prompt cleanly on /dashboard and /inspector when no dataset is loaded", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn((url) => {
@@ -126,8 +126,13 @@ describe("Profile updates, password change, account deletion, Phase 8 placeholde
     );
 
     expect(
-      await screen.findByRole("heading", { name: "Analytics Dashboard" })
+      await screen.findByRole(
+        "heading",
+        { name: "Analytics Dashboard" },
+        { timeout: 8000 }
+      )
     ).toBeInTheDocument();
-    expect(screen.getByText(/Scheduled for Phase 8/i)).toBeInTheDocument();
-  });
+    expect(screen.getByText(/No Active Dataset Selected/i)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Go to Dataset Hub/i })).toBeInTheDocument();
+  }, 15000);
 });

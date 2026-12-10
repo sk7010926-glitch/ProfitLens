@@ -3,7 +3,7 @@
 **Project Name:** ProfitLens – Retail Profit & Loss Analytics  
 **Phase:** Step 10 — Testing Plan  
 **References:** `docs/project-rules.md`, `docs/data-quality.md`, `docs/requirements.md`, `docs/tech-stack.md`, `docs/architecture.md`, `docs/ui-ux-design.md`, `docs/api-database-design.md`  
-**Execution Status:** **PLANNED ONLY — ZERO TESTS EXECUTED YET** *(No dependencies installed, no database created, no code written, and no test suites executed in this phase.)*
+**Execution Status:** **Phases 1–7 Tests Implemented & Passing** (`40` backend Pytest, `16` frontend Vitest, live isolated Chrome E2E verified per `phase-07-verification-report-r2.md`); **Phase 8, Phase 8B, V2 (`PF-01`/`PF-02`/`NF-03`–`07`/`FU-03`), V3 (`PF-03`), and Phase 11 Cloud Tests PLANNED ONLY.**
 
 ---
 
@@ -45,7 +45,9 @@ ProfitLens uses a **risk-based, multi-layer testing pyramid** prioritizing finan
 | **FR-V1-15, SEC-01, SEC-03, SEC-04, SEC-07, AC-08, AC-12, AC-14, API-AC-02** | Cross-user `401`/`403` isolation, CSRF, `X-Proxy-Secret`, host-only cookies, `429` rate limits, CSV formula safety, PII-free logs, raw CSV SHA-256 | `TC-SEC-01`–`TC-SEC-08` |
 | **FR-V1-16, AC-15, DB-AC-01, DB-AC-02** | PostgreSQL 16 Alembic migrations, `SELECT ... FOR UPDATE` quotas, two-phase upload, failed delete retries, `DELETE /api/auth/account` outbox | `TC-DB-01`–`TC-DB-06` |
 | **NFR-02, AC-16, MEM-TEST-01..04, CLOUD-MEM-TEST-01** | Upload `<= 5s`, query `<= 500ms`, upload bombs, `25 MB` & `512 MB` RSS bounds, LRU re-hydration, active-reader pins | `MEM-TEST-01`–`04`, `CLOUD-MEM-TEST-01`, `TC-RES-01`–`03` |
-| **UX-AC-01..12, ERR-04** | Protected routes, auth/verify/reset/delete UI, race safety (`AbortController`/`requestSeq`), `401`/`403`/`404`/empty states, print, responsive & a11y | `TC-FE-01`–`TC-FE-10` |
+| **UX-AC-01..15, ERR-04** | Protected routes, auth/verify/reset/delete UI, race safety (`AbortController`/`requestSeq`), `401`/`403`/`404`/empty states, print, responsive & a11y, matrix/mapping/V2/V3 UI | `TC-FE-01`–`TC-FE-10` |
+| **AC-17, AC-18 (`NF-12`, `FU-01`..`04`, `NF-01`, `NF-02`)** | Phase 8 Profitability Matrix, Data Health Score, Lineage & Responsive UI; Phase 8B Smart Column Mapping confirmation & `.xlsx` ZIP/XML bomb security | `TC-P8-01`–`TC-P8-04`, `TC-P8B-01`–`TC-P8B-04`, `MEM-TEST-EX-01` |
+| **AC-09, AC-10 (`NF-03`..`07`, `PF-01`..`03`, `FU-03`)** | V2 Shared Insight/Recommendation/Simulation parity, MAD/IQR zero-MAD outliers, conditional True Profit double-count gate; V3 lightweight chronological forecasting vs baselines | `TC-V2-01`–`TC-V2-06`, `TC-V3-01`–`TC-V3-03`, `CLOUD-MEM-TEST-02` |
 | **NFR-01, NFR-05** | Windows `npm run dev`, `cp313` wheels, Cloudflare Pages Function `/api/*` proxy, Neon wakeup & Render cold-start recovery | `TC-ENV-01`–`TC-ENV-04` |
 
 ---
@@ -133,6 +135,26 @@ ProfitLens uses a **risk-based, multi-layer testing pyramid** prioritizing finan
 | `TC-ENV-02` | **P0** | Python `3.13.7` (`cp313` `win_amd64` & Linux) `--only-binary :all:` wheel install check and Node `react@^18.3.1` peer check. |
 | `TC-ENV-03` | **P0** | Cloudflare Pages Function `/api/*` proxy E2E (`*.pages.dev` staging): `Set-Cookie` host-only `Secure; HttpOnly; SameSite=Lax` persists across reloads and `POST` `10 MB` CSV upload/export streams cleanly within `10 ms` CPU / `128 MB` isolate bounds on Chrome, Edge, and Safari. |
 | `TC-ENV-04` | **P1** | Online resiliency regression: Neon `5 min` auto-suspend wakeup query (`pool_pre_ping`) succeeds transparently; Render `15 min` spin-down wakes cleanly (`~60s`) with R2 datasets still accessible afterward. |
+
+### 4.6 Planned Extension Test Suites (`Phase 8`, `Phase 8B`, `V2`, `V3` — Not Yet Implemented)
+
+| Test ID | Phase | Priority | Scope & Acceptance Verification |
+| :--- | :--- | :--- | :--- |
+| `TC-P8-01` | Phase 8 | **P0** | **Profitability Matrix (`NF-12`):** Quadrant classification & 2D matrix totals reconcile identically against `/dashboard` product groups under `FilterState`; points capped cleanly (`<= 250`). |
+| `TC-P8-02` | Phase 8 | **P0** | **Data Health Score (`FU-01`):** Computes deterministic weighted `0–100` sub-scores from existing `validation_summary` & `cleaning_summary` without re-scanning CSV or altering raw warning counts. |
+| `TC-P8-03` | Phase 8 | **P1** | **Data Lineage (`FU-02`):** `metadata.json` & `/api/datasets/{id}` + `export/json` trace SHA-256 input fingerprint, stage counts, and `filter_echo` cleanly with zero customer PII. |
+| `TC-P8-04` | Phase 8 | **P0** | **Responsive Analytical UI (`FU-04`):** Chrome verification at `1280px`, `768px`, and `375px` confirms mobile filter drawer, Recharts responsiveness, zero horizontal overflow, and clean `@media print`. |
+| `TC-P8B-01` | Phase 8B | **P0** | **Smart Column Mapping (`NF-01`):** `/inspect-columns` identifies renamed headers, flags ambiguous mappings (`score < 0.7`), redacts PII preview cells/logs, and rejects uploads bypassing explicit user confirmation (`422`). |
+| `TC-P8B-02` | Phase 8B | **P0** | **Excel Format & Bomb Defense (`NF-02`):** Accepts multi-sheet `.xlsx` (normalizing to UTF-8 CSV preserving leading 5-digit ZIP zeros); rejects legacy `.xls`/macro `.xlsm` (`400`), ZIP/XML expansion bombs (`413`), and financial `#REF!`/`#DIV/0!` formula error cells (`422`). |
+| `MEM-TEST-EX-01` | Phase 8B | **P0** | **Excel RSS Budget (`NF-02`):** Measures peak RSS on `5 MB` `.xlsx` under `CLOUD_512MB_DEMO` (`openpyxl read_only=True`) and verifies peak RSS remains safely `< 512 MB`. |
+| `TC-V2-01` | V2 | **P0** | **Shared Insights & Profit Doctor (`NF-03`, `FU-03`):** Single `DiagnosticInsightEngine` emits identical evidence metrics across `loss_diagnosis` and `driver_insight` with strictly observational (zero-causal) text. |
+| `TC-V2-02` | V2 | **P1** | **Statistical Anomalies (`NF-06`):** Modified Z-score (`MAD > 0`) and `IQR` fallback (`MAD == 0`, `n >= 12`) detect outlier lines/months read-only without deleting rows or failing on zero-MAD discount slices. |
+| `TC-V2-03` | V2 | **P0** | **Forward & Reverse Simulator Parity (`PF-01`, `NF-07`):** `0%` discount cap produces exact `$0.00` delta (`AC-09`); `abs(Forward(Reverse(target)) - target) <= 0.01`; `Discount = 1.0` & infeasible targets return clean responses (`ERR-03`). |
+| `TC-V2-04` | V2 | **P0** | **Recommendations & Profit Recovery (`PF-02`, `NF-05`):** Ranked review candidates match filtered loss exposure and call `SimulationEngine` for conditional static-demand delta estimates without guaranteed-recovery claims. |
+| `TC-V2-05` | V2 | **P0** | **Conditional True Profit Gate (`NF-04`):** Rejects (`422`) attempts to run without additional expense data or with `confirm_expenses_not_already_deducted=false`, blocks COGS fabrication on Superstore, and applies incremental expenses cleanly when confirmed. |
+| `TC-V3-01` | V3 | **P0** | **Chronological Split & Minimum History (`PF-03`):** Rejects/warns gracefully when `< 18` contiguous monthly points exist; verifies holdout split has zero future data leakage (`AC-10`). |
+| `TC-V3-02` | V3 | **P0** | **Lightweight Baselines & Metrics (`PF-03`):** Compares pure-NumPy Exponential Smoothing vs `Seasonal Naive` and `Trailing Moving Average` using zero-guarded `MAE`/`RMSE`/`sMAPE` and surfaces `experimental: true`. |
+| `CLOUD-MEM-TEST-02` | V3 | **P0** | **V3 `512 MB` Profile RSS Gate (`D-05`):** Measures peak RSS executing V3 lightweight forecasting alongside active `SessionStore` under `CLOUD_512MB_DEMO` (`< 512 MB`, zero heavy `scipy` OOM risk). |
 
 ---
 

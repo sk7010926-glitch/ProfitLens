@@ -5,6 +5,25 @@ export function formatNumber(value) {
   return Number(value).toLocaleString("en-US");
 }
 
+export function formatCurrency(value, decimals = 2) {
+  if (value === null || value === undefined || Number.isNaN(Number(value))) {
+    return "N/A";
+  }
+  const num = Number(value);
+  const absFormatted = Math.abs(num).toLocaleString("en-US", {
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
+  });
+  return num < 0 ? `-$${absFormatted}` : `$${absFormatted}`;
+}
+
+export function formatPercent(value, decimals = 2) {
+  if (value === null || value === undefined || Number.isNaN(Number(value))) {
+    return "N/A";
+  }
+  return `${Number(value).toFixed(decimals)}%`;
+}
+
 export function formatBytes(bytes) {
   if (bytes === null || bytes === undefined || Number.isNaN(Number(bytes))) {
     return "0 B";

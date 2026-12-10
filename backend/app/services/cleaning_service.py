@@ -377,3 +377,119 @@ def clean_and_stage_csv(
     except Exception:
         staged_cleaned_gz.unlink(missing_ok=True)
         raise
+
+
+def compute_data_health_score(
+    validation_summary: dict[str, Any],
+    cleaning_summary: dict[str, Any] | None,
+    *,
+    row_count: int,
+    encoding_used: str,
+) -> dict[str, Any]:
+    """Compute explainable 0-100 data health score from existing summary counters (FU-01)."""
+    rows = max(int(row_count or 0), 1)
+    cs = cleaning_summary or {}
+    ba = cs.get("before_after") or {}
+
+    missing_text = int(validation_summary.get("missing_text_cells_total", 0))
+    missing_ship = int(validation_summary.get("missing_ship_date_rows", 0))
+    ws_edge = int(validation_summary.get("whitespace_cells_with_edge_spaces", 0))
+    nbsp_cnt = int(validation_summary.get("non_breaking_spaces_detected", 0))
+    zip_pad = int(validation_summary.get("postal_codes_needing_padding", 0))
+    dup_extra = int(validation_summary.get("exact_business_duplicate_extra_rows", 0))
+    row_id_warns = int(validation_summary.get("row_id_warnings", 0))
+    pid_col = int(validation_summary.get("product_id_multi_name_count", 0))
+    pname_col = int(validation_summary.get("product_name_multi_id_count", 0))
+    cust_col = int(validation_summary.get("customer_id_multi_name_count", 0))
+    non_pos = int(validation_summary.get("non_positive_sales_or_qty_rows", 0))
+    ship_before = int(validation_summary.get("ship_before_order_rows", 0))
+
+    # Original dataset quality across 4 equal 25% pillars
+    text_miss_rate = missing_text / float(rows * 11)
+    ship_miss_rate = missing_ship / float(rows)
+    completeness_orig = max(0.0, 100.0 - (text_miss_rate * 250.0 + ship_miss_rate * 100.0))
+
+    enc_penalty = 5.0 if encoding_used == "cp1252" else 0.0
+    hygiene_rate = (ws_edge + nbsp_cnt + zip_pad) / float(rows)
+    encoding_hygiene_orig = max(0.0, 100.0 - enc_penalty - min(95.0, hygiene_rate * 100.0))
+
+    dup_rate = dup_extra / float(rows)
+    row_id_rate = row_id_warns / float(rows)
+    collision_penalty = min(40.0, ((pid_col + pname_col + cust_col) / float(rows)) * 300.0)
+    key_integrity = max(
+        0.0, 100.0 - min(40.0, dup_rate * 200.0) - min(20.0, row_id_rate * 100.0) - collision_penalty
+    )
+
+    domain_rate = (non_pos + ship_before) / float(rows)
+    domain_validity = max(0.0, 100.0 - min(100.0, domain_rate * 200.0))
+
+    overall_orig = round(
+        (completeness_orig + encoding_hygiene_orig + key_integrity + domain_validity) / 4.0,
+        1,
+    )
+
+    # Post-cleaning score preserves unresolved Ship Dates, duplicates, collisions & domain flags
+    completeness_clean = max(0.0, 100.0 - (ship_miss_rate * 100.0))
+    encoding_hygiene_clean = (
+        100.0
+        if ba.get("short_us_postal_codes_after", 0) == 0
+        and ba.get("whitespace_cells_after", 0) == 0
+        and ba.get("non_breaking_spaces_after", 0) == 0
+        else encoding_hygiene_orig
+    )
+    cleaned_overall = round(
+        (completeness_clean + encoding_hygiene_clean + key_integrity + domain_validity) / 4.0,
+        1,
+    )
+
+    def _grade(score: float) -> str:
+        if score >= 90.0:
+            return "Excellent"
+        if score >= 75.0:
+            return "Good"
+        if score >= 55.0:
+            return "Fair"
+        return "Needs Attention"
+
+    return {
+        "overall_score": overall_orig,
+        "cleaned_score": cleaned_overall,
+        "grade": _grade(overall_orig),
+        "cleaned_grade": _grade(cleaned_overall),
+        "formula_weights": {
+            "completeness": 0.25,
+            "encoding_hygiene": 0.25,
+            "key_integrity": 0.25,
+            "domain_validity": 0.25,
+        },
+        "sub_scores": {
+            "completeness": round(completeness_orig, 1),
+            "encoding_hygiene": round(encoding_hygiene_orig, 1),
+            "key_integrity": round(key_integrity, 1),
+            "domain_validity": round(domain_validity, 1),
+        },
+        "cleaned_sub_scores": {
+            "completeness": round(completeness_clean, 1),
+            "encoding_hygiene": round(encoding_hygiene_clean, 1),
+            "key_integrity": round(key_integrity, 1),
+            "domain_validity": round(domain_validity, 1),
+        },
+        "deductions": {
+            "missing_text_cells_total": missing_text,
+            "missing_ship_date_rows": missing_ship,
+            "cp1252_fallback": encoding_used == "cp1252",
+            "whitespace_cells_with_edge_spaces": ws_edge,
+            "non_breaking_spaces_detected": nbsp_cnt,
+            "postal_codes_needing_padding": zip_pad,
+            "exact_business_duplicate_extra_rows": dup_extra,
+            "row_id_warnings": row_id_warns,
+            "identifier_collisions_total": pid_col + pname_col + cust_col,
+            "non_positive_sales_or_qty_rows": non_pos,
+            "ship_before_order_rows": ship_before,
+        },
+        "note": (
+            "Measures structural data quality only, not financial profitability. "
+            "Post-cleaning score improves after encoding, whitespace, NBSP, and ZIP normalization; "
+            "business duplicates, identifier collisions, and domain anomalies remain flagged transparently."
+        ),
+    }

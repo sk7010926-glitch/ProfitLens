@@ -115,6 +115,7 @@ def build_filtered_json_summary(
     trend_granularity: str,
     session_store: SessionStore,
     concurrency: ConcurrencyGuards,
+    blob_store: DatasetBlobStore | None = None,
 ) -> bytes:
     """Build privacy-safe JSON analytics summary aligned identically with /dashboard."""
     with concurrency.acquire("analytics"):
@@ -128,12 +129,39 @@ def build_filtered_json_summary(
                 trend_granularity=trend_granularity,
             )
 
+    generated_at = datetime.now(timezone.utc).isoformat()
+    lineage: list[dict[str, Any]] = []
+    data_health: dict[str, Any] | None = None
+    if blob_store is not None:
+        try:
+            meta = json.loads(blob_store.get_bytes(f"{dataset.blob_key}/metadata.json").decode("utf-8"))
+            lineage = list(meta.get("lineage") or [])
+            data_health = meta.get("data_health")
+        except Exception:  # noqa: BLE001
+            lineage = []
+
+    lineage.append(
+        {
+            "stage": "export",
+            "label": "Filtered Analytics Export",
+            "timestamp": generated_at,
+            "details": {
+                "duplicate_mode": filters.duplicate_mode,
+                "filtered_row_count": dashboard.get("row_count", 0),
+                "filter_echo": dashboard.get("filter_echo", {}),
+                "formula_neutralized": True,
+            },
+        }
+    )
+
     payload: dict[str, Any] = {
         "dataset_id": str(dataset.dataset_id),
         "display_name": dataset.display_name,
         "source_type": dataset.source_type,
         "encoding_used": dataset.encoding_used,
-        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "generated_at": generated_at,
+        "data_health": data_health,
+        "lineage": lineage,
         **{k: v for k, v in dashboard.items() if k != "dataset_id"},
     }
     return json.dumps(payload, indent=2, ensure_ascii=False).encode("utf-8")

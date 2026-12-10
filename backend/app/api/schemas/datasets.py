@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Any
 import uuid
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.api.schemas.auth import QuotaSummaryOut
 
@@ -64,6 +64,8 @@ class DatasetDetailResponse(BaseModel):
     cleaning_summary: dict[str, Any] | None = None
     warnings: list[ValidationWarningOut]
     filter_bounds: FilterBoundsOut
+    data_health: dict[str, Any] | None = None
+    lineage: list[dict[str, Any]] = Field(default_factory=list)
     created_at: datetime | str
     expires_at: datetime | str
 

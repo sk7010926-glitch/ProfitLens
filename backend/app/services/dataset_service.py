@@ -1,6 +1,7 @@
 """Dataset session, quota locking, two-phase persistence, and outbox cleanup service."""
 
 from datetime import datetime, timedelta, timezone
+import hashlib
 import json
 from pathlib import Path
 from typing import Any
@@ -16,7 +17,11 @@ from app.core.logging import get_logger
 from app.core.rate_limiter import PostgresRateLimiter
 from app.db.models import DatasetSession, PendingBlobDeletion, User, ValidationErrorReport
 from app.services.blob_store import DatasetBlobStore
-from app.services.cleaning_service import CleaningOutcome, clean_and_stage_csv
+from app.services.cleaning_service import (
+    CleaningOutcome,
+    clean_and_stage_csv,
+    compute_data_health_score,
+)
 from app.services.error_report_service import ErrorReportService
 from app.services.session_store import SessionStore
 from app.services.validation_service import ValidationOutcome, validate_and_stage_csv
@@ -36,6 +41,85 @@ def sanitize_display_name(raw_name: str, *, fallback: str = "uploaded.csv") -> s
     if not base:
         base = fallback
     return base[:255]
+
+
+def _compute_file_sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as fh:
+        while True:
+            chunk = fh.read(65_536)
+            if not chunk:
+                break
+            digest.update(chunk)
+    return digest.hexdigest().upper()
+
+
+def build_dataset_lineage(
+    *,
+    dataset_id: str,
+    source_type: str,
+    display_name: str,
+    source_sha256: str | None,
+    encoding_used: str,
+    validation_status: str,
+    row_count: int,
+    warnings: list[dict[str, Any]],
+    cleaning_summary: dict[str, Any],
+    created_at: str,
+) -> list[dict[str, Any]]:
+    """Build PII-free 4-stage processing lineage: Original -> Validation -> Cleaning -> Analytics."""
+    cs = cleaning_summary or {}
+    ba = cs.get("before_after") or {}
+    return [
+        {
+            "stage": "original_dataset",
+            "label": "Original Dataset",
+            "timestamp": created_at,
+            "details": {
+                "source_type": source_type,
+                "display_name": display_name,
+                "source_sha256": source_sha256,
+                "encoding_detected": encoding_used,
+                "row_count": row_count,
+                "source_modified": False,
+            },
+        },
+        {
+            "stage": "validation",
+            "label": "Schema & Business Validation",
+            "timestamp": created_at,
+            "details": {
+                "validation_status": validation_status,
+                "required_columns": 21,
+                "warning_count": len(warnings or []),
+                "rows_validated": row_count,
+            },
+        },
+        {
+            "stage": "cleaning",
+            "label": "Non-Destructive Cleaning & Flagging",
+            "timestamp": created_at,
+            "details": {
+                "rows_before": int(ba.get("rows_before", row_count)),
+                "rows_after": int(ba.get("rows_after", row_count)),
+                "rows_deleted": int(ba.get("rows_deleted", 0)),
+                "whitespace_cells_normalized": int(cs.get("whitespace_cells_normalized", 0)),
+                "non_breaking_spaces_replaced": int(cs.get("non_breaking_spaces_replaced", 0)),
+                "postal_codes_padded": int(cs.get("postal_codes_padded", 0)),
+                "exact_duplicates_flagged": int(cs.get("exact_business_duplicate_rows_flagged", 0)),
+            },
+        },
+        {
+            "stage": "analytics",
+            "label": "Analytics & Export Ready",
+            "timestamp": created_at,
+            "details": {
+                "dataset_id": dataset_id,
+                "artifact": "cleaned.csv.gz",
+                "active_rows": int(ba.get("rows_after", row_count)),
+            },
+        },
+    ]
 
 
 class DatasetService:
@@ -276,6 +360,7 @@ class DatasetService:
                     )
 
                 assert staged_gz_path is not None
+                source_sha256 = _compute_file_sha256(source_path)
                 cleaning_outcome: CleaningOutcome = clean_and_stage_csv(
                     staged_source_gz_path=staged_gz_path,
                     staging_dir=self.staging_dir,
@@ -285,10 +370,30 @@ class DatasetService:
 
                 now = datetime.now(timezone.utc)
                 expires_at = now + timedelta(minutes=self.cfg.tmp_ttl_minutes)
+                created_iso = reservation.created_at.isoformat()
+                data_health = compute_data_health_score(
+                    outcome.validation_summary,
+                    cleaning_outcome.cleaning_summary,
+                    row_count=outcome.row_count,
+                    encoding_used=outcome.encoding_used,
+                )
+                lineage = build_dataset_lineage(
+                    dataset_id=str(reservation.dataset_id),
+                    source_type=source_type,
+                    display_name=display_name,
+                    source_sha256=source_sha256,
+                    encoding_used=outcome.encoding_used,
+                    validation_status=outcome.validation_status,
+                    row_count=outcome.row_count,
+                    warnings=outcome.warnings,
+                    cleaning_summary=cleaning_outcome.cleaning_summary,
+                    created_at=created_iso,
+                )
                 metadata_payload: dict[str, Any] = {
                     "dataset_id": str(reservation.dataset_id),
                     "source_type": source_type,
                     "display_name": display_name,
+                    "source_sha256": source_sha256,
                     "validation_status": outcome.validation_status,
                     "encoding_used": outcome.encoding_used,
                     "parse_time_ms": outcome.parse_time_ms,
@@ -296,9 +401,11 @@ class DatasetService:
                     "row_count": outcome.row_count,
                     "validation_summary": outcome.validation_summary,
                     "cleaning_summary": cleaning_outcome.cleaning_summary,
+                    "data_health": data_health,
+                    "lineage": lineage,
                     "warnings": outcome.warnings,
                     "filter_bounds": outcome.filter_bounds,
-                    "created_at": reservation.created_at.isoformat(),
+                    "created_at": created_iso,
                     "expires_at": expires_at.isoformat(),
                 }
                 meta_bytes = json.dumps(metadata_payload, ensure_ascii=False).encode("utf-8")
@@ -442,6 +549,26 @@ class DatasetService:
 
         payload = json.loads(raw_meta.decode("utf-8"))
         payload["compressed_size_bytes"] = dataset.compressed_size_bytes
+        if payload.get("data_health") is None and payload.get("validation_summary"):
+            payload["data_health"] = compute_data_health_score(
+                payload["validation_summary"],
+                payload.get("cleaning_summary"),
+                row_count=int(payload.get("row_count", dataset.row_count)),
+                encoding_used=str(payload.get("encoding_used", dataset.encoding_used)),
+            )
+        if not payload.get("lineage"):
+            payload["lineage"] = build_dataset_lineage(
+                dataset_id=str(dataset.dataset_id),
+                source_type=str(payload.get("source_type", dataset.source_type)),
+                display_name=str(payload.get("display_name", dataset.display_name)),
+                source_sha256=payload.get("source_sha256"),
+                encoding_used=str(payload.get("encoding_used", dataset.encoding_used)),
+                validation_status=str(payload.get("validation_status", "WARN")),
+                row_count=int(payload.get("row_count", dataset.row_count)),
+                warnings=payload.get("warnings") or [],
+                cleaning_summary=payload.get("cleaning_summary") or {},
+                created_at=str(payload.get("created_at", dataset.created_at.isoformat())),
+            )
 
         if now - dataset.last_accessed_at >= _TOUCH_THROTTLE:
             dataset.last_accessed_at = now

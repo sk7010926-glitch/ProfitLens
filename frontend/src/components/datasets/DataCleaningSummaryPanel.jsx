@@ -151,7 +151,7 @@ export default function DataCleaningSummaryPanel({ dataset }) {
               Download Full Cleaned CSV (Unfiltered)
             </Button>
             <Link to="/dashboard">
-              <Button>Open Analytics Dashboard (Phase 8)</Button>
+              <Button>Open Analytics Dashboard</Button>
             </Link>
           </div>
         </div>

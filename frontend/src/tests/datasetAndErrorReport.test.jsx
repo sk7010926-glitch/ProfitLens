@@ -112,9 +112,8 @@ describe("Dataset hub, validation error reporting, cleaning summary & downloads"
   });
 
   it("loads built-in dataset, displays WARN & cleaning summary, toggles duplicate mode, and downloads cleaned CSV", async () => {
-    const createObjUrl = vi.fn(() => "blob:cleaned");
-    const revokeObjUrl = vi.fn();
-    vi.stubGlobal("URL", { createObjectURL: createObjUrl, revokeObjectURL: revokeObjUrl });
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:cleaned");
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
     vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
 
     const fetchMock = vi.fn((url) => {
@@ -166,9 +165,8 @@ describe("Dataset hub, validation error reporting, cleaning summary & downloads"
   });
 
   it("handles FAIL rejected CSV upload, incomplete scan banner, pagination, filtering & report CSV download", async () => {
-    const createObjUrl = vi.fn(() => "blob:report");
-    const revokeObjUrl = vi.fn();
-    vi.stubGlobal("URL", { createObjectURL: createObjUrl, revokeObjectURL: revokeObjUrl });
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:report");
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
     vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
 
     const page1Report = {

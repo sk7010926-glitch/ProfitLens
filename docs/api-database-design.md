@@ -48,15 +48,26 @@
 | **Datasets** | `GET` | `/api/datasets/error-reports/{report_id}` | `owned_error_report` + Rate Limit | Fetch grouped error summary + paginated error rows (`50`/page default) (`200`, `401`, `403`, `404`, `429`) |
 | **Datasets** | `GET` | `/api/datasets/error-reports/{report_id}/download` | `owned_error_report` + Rate Limit | Stream complete formula-safe CSV error report (`200`, `401`, `403`, `404`, `429`) |
 | **Datasets** | `DELETE` | `/api/datasets/error-reports/{report_id}` | `owned_error_report` + Proxy/CSRF | Delete owned validation error report & blobs (`200`, `401`, `403`, `404`) |
-| **Analytics** | `POST` | `/api/datasets/{dataset_id}/dashboard` | `owned_dataset` + Proxy/CSRF | Atomic KPI + trends + category/region/state/segment/ship/discount snapshot (`200`, `401`, `403`, `404`, `422`, `503`) |
-| **Analytics** | `POST` | `/api/datasets/{dataset_id}/inspector` | `owned_dataset` + Proxy/CSRF | Server-paginated `loss_lines`, `net_loss_orders`, or `product_groups` (`200`, `401`, `403`, `404`, `422`, `503`) |
-| **Exports** | `POST` | `/api/datasets/{dataset_id}/export/csv` | `owned_dataset` + Proxy/CSRF | Stream formula-safe filtered `.csv` attachment (`200`, `401`, `403`, `404`, `422`) |
-| **Exports** | `POST` | `/api/datasets/{dataset_id}/export/json` | `owned_dataset` + Proxy/CSRF | Download filtered `.json` summary report (`200`, `401`, `403`, `404`, `422`) |
-| **Exports** | `GET` | `/api/datasets/{dataset_id}/export/cleaned-csv` | `owned_dataset` | Stream full unfiltered cleaned `.csv` attachment (`200`, `401`, `403`, `404`) |
+| **Analytics** | `POST` | `/api/datasets/{dataset_id}/dashboard` | `owned_dataset` + Proxy/CSRF | Atomic KPI + trends + category/region/state/segment/ship/discount snapshot (`200`, `401`, `403`, `404`, `422`, `503`) *(Implemented Phase 6)* |
+| **Analytics** | `POST` | `/api/datasets/{dataset_id}/inspector` | `owned_dataset` + Proxy/CSRF | Server-paginated `loss_lines`, `net_loss_orders`, or `product_groups` (`200`, `401`, `403`, `404`, `422`, `503`) *(Implemented Phase 6)* |
+| **Analytics** | `POST` | `/api/datasets/{dataset_id}/matrix` | `owned_dataset` + Proxy/CSRF | **Profitability Matrix (`NF-12`, Planned Phase 8):** 4-quadrant Sales × Margin product classifications & 2D Dimension Matrix (`200`, `401`, `403`, `404`, `422`, `503`) |
+| **Exports** | `POST` | `/api/datasets/{dataset_id}/export/csv` | `owned_dataset` + Proxy/CSRF | Stream formula-safe filtered `.csv` attachment (`200`, `401`, `403`, `404`, `422`) *(Implemented Phase 6)* |
+| **Exports** | `POST` | `/api/datasets/{dataset_id}/export/json` | `owned_dataset` + Proxy/CSRF | Download filtered `.json` summary + `FU-02` lineage (`200`, `401`, `403`, `404`, `422`) *(Implemented Phase 6; lineage additive Phase 8)* |
+| **Exports** | `GET` | `/api/datasets/{dataset_id}/export/cleaned-csv` | `owned_dataset` | Stream full unfiltered cleaned `.csv` attachment (`200`, `401`, `403`, `404`) *(Implemented Phase 6)* |
 
-### 2.2 Reserved V2 / V3 Extension Endpoints (Out of MVP Scope)
-- **V2:** `GET /api/history`, `POST /api/history/{run_id}/restore`, `POST /api/datasets/{dataset_id}/recommendations`, `POST /api/datasets/{dataset_id}/simulate/discount`
-- **V3:** `POST /api/datasets/{dataset_id}/forecast`
+### 2.2 Planned Extension Endpoints (`Phase 8B`, `V2`, & `V3` — Saved History Excluded)
+*(None of the endpoints below are implemented yet.)*
+
+| Phase / Tier | Method | Path | Guard | Purpose & Status Codes |
+| :--- | :--- | :--- | :--- | :--- |
+| **Phase 8B (`NF-01`, `NF-02`)** | `POST` | `/api/datasets/inspect-columns` | `verified_user` + Proxy/CSRF + Rate Limit | Probe `.csv`/`.xlsx` headers, sheets (`NF-02`), candidate mapping confidence & ambiguities (`NF-01`), PII-redacted sample rows (`200`, `400`, `403`, `413`, `422`, `429`) |
+| **Phase 8B (`NF-01`, `NF-02`)** | `POST` | `/api/datasets/upload` *(extended multipart)* | `verified_user` + Proxy/CSRF + Rate Limit | Optional `sheet_name` & user-confirmed `column_mapping` JSON feeding canonical validation/cleaning (`201`, `400`, `401`, `403`, `409`, `413`, `422`, `429`) |
+| **V2 (`NF-03`, `FU-03`, `NF-06`)** | `POST` | `/api/datasets/{dataset_id}/insights` | `owned_dataset` + Proxy/CSRF | Shared `DiagnosticInsightEngine`: Profit Doctor (`loss_diagnosis`), Business Insights (`driver_insight`), & Statistical Anomalies (`anomaly` via MAD/IQR) (`200`, `401`, `403`, `404`, `422`, `503`) |
+| **V2 (`PF-02`, `NF-05`)** | `POST` | `/api/datasets/{dataset_id}/recommendations` | `owned_dataset` + Proxy/CSRF | Shared `RecommendationRecoveryEngine`: ranked non-causal review candidates + static-volume recovery estimates (`200`, `401`, `403`, `404`, `422`, `503`) |
+| **V2 (`PF-01`)** | `POST` | `/api/datasets/{dataset_id}/simulate/discount` | `owned_dataset` + Proxy/CSRF | Forward What-If discount-cap simulation (`SimulationEngine`) (`200`, `401`, `403`, `404`, `422`, `503`) |
+| **V2 (`NF-07`)** | `POST` | `/api/datasets/{dataset_id}/simulate/reverse` | `owned_dataset` + Proxy/CSRF | Inverse target margin `%` / target profit solver (`SimulationEngine` parity) (`200`, `401`, `403`, `404`, `422`, `503`) |
+| **V2 (`NF-04` Conditional)** | `POST` | `/api/datasets/{dataset_id}/true-profit` | `owned_dataset` + Proxy/CSRF | Adjusted profit using mapped cost columns OR incremental expenses + mandatory `confirm_expenses_not_already_deducted=true` (`200`, `400`, `401`, `403`, `404`, `422`, `503`) |
+| **V3 (`PF-03`, V3 `FU-03`)** | `POST` | `/api/datasets/{dataset_id}/forecast` | `owned_dataset` + Proxy/CSRF | Lightweight NumPy/Pandas monthly forecasting + Seasonal Naive / Moving Average baselines (`>= 18m` check, `experimental: true`) (`200`, `400`, `401`, `403`, `404`, `422`, `503`) |
 
 ---
 
@@ -259,7 +270,20 @@ Used identically by `/dashboard`, `/inspector`, `/export/csv`, and `/export/json
 - `sort_by`: strictly allowlisted per view (prevents arbitrary column injection/errors).
 - Response (`200 OK`): `{ "view": "product_groups", "page": 1, "page_size": 50, "total_items": 185, "total_pages": 4, "items": [ { "product_id": "FUR-TA-...", "product_name": "...", "has_id_collision": true, "has_name_collision": false, "line_count": 12, "units_sold": 45, "total_sales": 12500.00, "total_profit": -3420.15, "profit_margin_pct": -27.36, "avg_discount_pct": 31.2 } ] }`.
 
-### 3.6 Standardized Error Response Schema (`ERR-01`)
+### 3.6 Planned Extension Contracts (`Phase 8`, `Phase 8B`, `V2`, `V3` — Not Yet Implemented)
+- **Additive Dataset Detail Fields (`FU-01`, `FU-02` — Phase 8):**
+  - `data_health`: `{ "overall_score": 96.4, "grade": "Strong", "sub_scores": { "completeness": 100.0, "encoding_hygiene": 95.0, "key_integrity": 92.5, "domain_validity": 98.0 }, "note": "Measures structural data quality only, not profitability." }`
+  - `lineage`: `[{ "stage": "ingest|mapping|cleaning|export", "timestamp": "...", "source_sha256": "...", "sheet_name": null, "rows_in": 9994, "rows_out": 9994, "summary": {...} }]` *(PII-free)*.
+- **Profitability Matrix (`POST /api/datasets/{id}/matrix` — `NF-12`, Phase 8):** Request `{ "filters": <FilterState>, "sales_threshold": null, "margin_threshold_pct": 0.0, "limit": 250 }` -> `{ "thresholds": { "sales": 450.0, "margin_pct": 0.0 }, "quadrant_counts": { "stars": ..., "bleeders": ..., "niche": ..., "drag": ... }, "points": [...], "matrix_2d": [...] }`.
+- **Smart Mapping Probe (`POST /api/datasets/inspect-columns` — `NF-01`/`NF-02`, Phase 8B):** Accepts `.csv` or `.xlsx` multipart file -> `{ "file_format": "xlsx|csv", "sheets": ["Orders"], "selected_sheet": "Orders", "source_columns": [...], "suggested_mapping": { "Order ID": "Order_Ref", ... }, "confidence": { "Order ID": 0.94 }, "ambiguous_fields": ["Order Date"], "requires_confirmation": true, "optional_expense_columns": [] }`.
+- **Shared V2 Contracts (Phase 9):**
+  - `POST .../insights` -> `{ "findings": [{ "id": "...", "kind": "loss_diagnosis|driver_insight|anomaly", "severity": "critical|warning|info", "title": "...", "observation": "...", "metrics": {...} }], "disclaimers": {...} }`
+  - `POST .../recommendations` -> `{ "items": [{ "rank": 1, "target_scope": "...", "observed_loss_usd": ..., "hypothetical_cap_pct": 20.0, "estimated_profit_delta_usd": ..., "assumptions": [...], "disclaimer": "Estimated exposure under static demand; not guaranteed." }] }`
+  - `POST .../simulate/discount` & `POST .../simulate/reverse` -> Shared `{ "baseline_kpis": ..., "projected_kpis": ..., "delta_profit": ..., "solved_discount_cap_pct": ..., "feasible": true|false, "assumptions": [...] }` (`AC-09` guarded).
+  - `POST .../true-profit` -> Requires `{ "filters": <FilterState>, "expense_mode": "mapped_columns|incremental_overhead", "fixed_overhead_usd": 0.0, "payment_fee_pct": 0.0, "ad_spend_usd": 0.0, "confirm_expenses_not_already_deducted": true }` (rejects `false` or unmapped cost requests with `422`).
+- **V3 Forecasting (`POST .../forecast` — `PF-03`, Phase 10):** Request `{ "filters": <FilterState>, "horizon_months": 6, "holdout_months": 6 }` -> `{ "experimental": true, "sufficient_history": true, "min_months_required": 18, "metrics": { "model": { "mae": ..., "rmse": ..., "smape": ... }, "seasonal_naive": {...}, "moving_average": {...} }, "beats_baselines": true|false, "series": [...] }` (returns clean insufficient-history notice when `< 18` monthly buckets).
+
+### 3.7 Standardized Error Response Schema (`ERR-01`)
 ```json
 {
   "code": "VALIDATION_FAILED",
@@ -305,7 +329,11 @@ Evaluated deterministically in `auth_service.validate_password(password, email, 
 
 ## 5. Database Schema and ER Diagram (PostgreSQL 16+)
 
-Primary database: **PostgreSQL 16+** (**Neon** in cloud; local Docker/Postgres 16 in dev & CI integration tests).
+Primary database: **PostgreSQL 16+** (**Neon** in cloud; local Docker/Postgres 16 in dev & CI integration tests).  
+**Migration Boundary Decision:** Completed **Alembic `001_initial_mvp` and `002_validation_error_reports`** satisfy **Phases 1–8, Phase 8B, V2, and V3 with ZERO additional database migrations required**:
+- `NF-02` Excel uploads convert safely to canonical UTF-8 CSV during staging (`encoding_used='utf-8'`, existing `dataset_sessions` CHECK constraints preserved).
+- `FU-01` Data Health Score, `FU-02` Lineage Manifest, and `NF-01` Confirmed Column Mapping persist cleanly inside the per-dataset `metadata.json` blob sidecar alongside `cleaned.csv.gz`.
+- Saved Analysis History (`analysis_runs`) is explicitly excluded from scope per owner directive (*"Do not introduce Saved History or other unapproved features"*).
 
 ```mermaid
 erDiagram

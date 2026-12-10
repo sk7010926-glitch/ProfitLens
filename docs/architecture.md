@@ -72,10 +72,12 @@ flowchart TB
         LogOut[("Cloud stdout / backend/logs/ (Structured Audit Logs, No PII)")]
     end
 
-    subgraph Extensions["Future Extension Seams (V2 and V3)"]
-        V2Hist[("V2: Saved Analysis History Tables via Alembic")]
-        V2Sim["V2: What-If Simulator & Non-Causal Recommendations"]
-        V3Fcst["V3: Experimental Forecasting & Baseline Evaluator"]
+    subgraph Extensions["Planned Extension Seams (Phase 8B, V2 & V3 — Saved History Excluded)"]
+        P8B["Phase 8B: Smart Column Mapping & Secure Excel (.xlsx) Stage"]
+        V2Ins["V2 Shared Insight Engine (Profit Doctor + Insights + MAD/IQR Anomalies)"]
+        V2Rec["V2 Shared Recommendation & Recovery Engine"]
+        V2Sim["V2 Shared Simulation Engine (What-If + Reverse Profit) + Conditional True Profit"]
+        V3Fcst["V3 Lightweight Experimental Forecasting & Baselines (512 MB Safe)"]
     end
 
     User --> UI
@@ -85,8 +87,12 @@ flowchart TB
     Session <--> DB
     Session <--> Blobs
     Logger --> LogOut
-    DB -.->|"V2 Seam"| V2Hist
+    P8B -.->|"Confirmed 21-Col CSV Stage"| Ingest
+    Engine -.->|"Phase 8B"| P8B
+    Engine -.->|"V2 Seam"| V2Ins
+    Engine -.->|"V2 Seam"| V2Rec
     Engine -.->|"V2 Seam"| V2Sim
+    V2Sim -.->|"Hypothetical Deltas"| V2Rec
     Engine -.->|"V3 Seam"| V3Fcst
 ```
 
@@ -118,21 +124,22 @@ flowchart TB
   - Decodes `utf-8-sig` → `utf-8` → `cp1252` (`VAL-02`), maps physical CSV lines vs. Excel rows across multiline cells, detects all discoverable critical errors without a 50-error cap (streaming `errors.jsonl.gz` + grouped summary counts), flags incomplete scans on broken structure, and classifies `Critical Errors (FAIL)` vs `Non-Critical Warnings (WARN)` (`VAL-01`–`VAL-07`).
 - **Data Cleaning & Flagging Service (`services/cleaning_service.py`):**
   - Non-destructively replaces `0xA0` non-breaking spaces, trims string whitespace (`DC-02`), zero-pads 1–4 digit US `Postal Code` strings (`DC-03`), parses dates/numerics (`DC-04`), assigns internal `_row_seq`, and tags `is_exact_business_duplicate`, `is_split_order_line`, `is_non_positive_sale_or_qty`, and `(Product ID, Product Name)` collision flags (`DC-05`, `DC-06`).
+  - *(Phase 8 Plan `FU-01` & `FU-02`):* Computes deterministic `0–100` `data_health` sub-scores directly from existing summary counters (zero extra CSV scan) and writes PII-free transformation `lineage` stages into `metadata.json`.
   - Uses memory-compact dtypes (`category` for low-cardinality dimensions, `str` for IDs/ZIPs, `float64`/`int32`) and frees intermediate raw DataFrames (`del`) immediately after cleaning.
 - **Session & Temp Store Manager (`services/session_store.py`):**
   - Manages immutable cleaned datasets keyed by server-generated UUID (`dataset_id`) across a two-tier store: a bounded in-memory LRU cache (`MAX_MEMORY_DATASETS=2`, `MAX_CACHE_MEMORY_MB=512`) backed by `backend/tmp/<uuid>/` atomic disk persistence (`cleaned.csv`, `metadata.json`, and `.last_accessed` sentinel).
   - Uses a `threading.Lock`, per-session `active_readers` pin count, `pending_delete` flag, and typed `CLEANED_CSV_DTYPES` re-hydration so disk-evicted or `--reload`-interrupted sessions reload identically without mutating `cleaned.csv` or `metadata.json`.
 - **Unified Filter & Analytics Engine (`services/analytics_service.py`):**
-  - **Single filtering pipeline** consumed by both aggregated dashboard snapshots and paginated detail/export endpoints: applies `duplicateMode` + all global filters once to produce filtered subset $F$.
-  - Dynamically computes all Section 11 KPIs with safe zero/non-positive-denominator guards (`ERR-03`), separates line losses from order losses, and aggregates by `(Product ID, Product Name)`, Category, Sub-Category, Region, State, Discount Tier, and Month.
+  - **Single filtering pipeline** consumed by aggregated dashboard snapshots, paginated detail tables, filtered exports, and planned V1/V2/V3 extensions: applies `duplicateMode` + all global filters once to produce filtered subset $F$.
+  - Dynamically computes all Section 11 KPIs with safe zero/non-positive-denominator guards (`ERR-03`), separates line losses from order losses, and aggregates by `(Product ID, Product Name)`, Category, Sub-Category, Region, State, Discount Tier, and Month *(extending cleanly to 2D Profitability Matrix quadrants `NF-12` in Phase 8)*.
 - **Safe Export Service (`services/export_service.py`):**
-  - Reuses the exact filter pipeline from `analytics_service.py`, streams filtered `.csv` rows via `StreamingResponse` with formula-injection neutralization (`SEC-03`), and bundles active filter metadata + order-line disclaimer into `.json` summary exports.
+  - Reuses the exact filter pipeline from `analytics_service.py`, streams filtered `.csv` rows via `StreamingResponse` with formula-injection neutralization (`SEC-03`), appends `FU-02` export lineage stamps (`filter_echo`), and bundles mandatory disclaimers into `.json` summary exports.
 
 ---
 
 ## 4. Project Directory Structure
 
-> **Implementation Status:** `backend/` core modules (Phases 2–6) and `frontend/src/` (Phase 7 auth, Dataset & Quality Hub, error reporting, cleaning summary, profile) are implemented; analytics dashboard/inspector views are scheduled for Phase 8, and `frontend/functions/` + `.github/workflows/` for Phase 11.
+> **Implementation Status:** `backend/` core modules (Phases 2–6) and `frontend/src/` (Phase 7 auth, Dataset & Quality Hub, error reporting, cleaning summary, profile) are **IMPLEMENTED & VERIFIED**; Phase 8 (`/dashboard`, `/inspector`, `NF-12`, `FU-01`, `FU-02`, `FU-04`), Phase 8B (`NF-01`, `NF-02`), V2 shared engines (`backend/app/extensions/`), V3 lightweight forecasting (`PF-03`), and Phase 11 (`frontend/functions/` + `.github/workflows/`) remain **PLANNED ONLY**.
 
 ```text
 ProfitLens/
@@ -176,7 +183,7 @@ ProfitLens/
     │   ├── db/                         # SQLAlchemy models, Postgres session/pool, Alembic migrations
     │   ├── api/                        # Auth, dataset, analytics, export, health/ready routers
     │   ├── services/                   # Auth, Email, Validation, Cleaning, BlobStore, Analytics, Export
-    │   └── extensions/                 # V2 (history models, simulator, recs) & V3 (forecasting) seams
+    │   └── extensions/                 # V2 shared engines & V3 lightweight forecasting seams
     └── tests/                          # Pytest unit, Postgres integration, security, RSS & API tests
 ```
 
@@ -279,7 +286,7 @@ To ensure `512 MB` free-tier PaaS containers are **never assumed safe without ru
 
 - **Global Concurrency, Quotas & Abuse Limits:**
   - Semaphores enforce `MAX_CONCURRENT_INGESTIONS = 1` and tier-profile `MAX_CONCURRENT_AUTH_HASHES` + `MAX_CONCURRENT_ANALYTICS` (returning `503 SERVICE_BUSY` with `Retry-After` if queue timeout expires).
-  - Header-first `csv` check (`csv.field_size_limit = 1 MB`), `MAX_ROWS = 150_000`, and cumulative chunked byte abort (`MAX_SINGLE_DF_MEMORY_MB`) block CSV expansion bombs before full allocation.
+  - Header-first `csv` check (`csv.field_size_limit = 1 MB`), `MAX_ROWS = 150_000`, cumulative chunked byte abort (`MAX_SINGLE_DF_MEMORY_MB`), and *(Phase 8B `NF-02`)* `.xlsx` ZIP/XML decompression bomb caps (`<= 50 MB` uncompressed XML on `CLOUD_512MB_DEMO` / `<= 150 MB` prod, read-only no-macro `openpyxl`) block expansion bombs before full allocation.
   - Per-user quotas enforced atomically in PostgreSQL: `MAX_USER_DATASETS = 3`, `MAX_USER_STORAGE_MB = 25 (demo) | 50 (prod)` compressed blob bytes, `MAX_GLOBAL_STORAGE_MB = 5000` (free-tier R2 guard).
   - Abuse & Email limits (stored in PostgreSQL `rate_limit_buckets` with trusted-proxy IP parsing): `3` registrations/hr & `10`/day per IP; `5` failed logins/min per IP+email; `3` verification/forgot-password emails/hr; `10` uploads/hr/user; and global `MAX_DAILY_EMAILS = 80 (Resend) | 250 (Brevo)` circuit breaker.
 
@@ -348,14 +355,27 @@ To ensure `512 MB` free-tier PaaS containers are **never assumed safe without ru
 - **Deployment Profiles & Multi-Worker Note:** Free/single-instance deployments use `--workers 1` with `SQLAlchemy` connection pooling (`pool_size=5`, `pool_pre_ping=True`) to Neon PostgreSQL and durable R2 blob storage. Because auth sessions, rate limits, and dataset ownership live in PostgreSQL (and blobs in R2), scaling to `> 1` worker later requires zero database refactoring (only moving the small in-memory DataFrame cache to worker-local LRU or Redis if needed).
   - Scoping `--reload-dir app` locally prevents `backend/tmp/` and `backend/logs/` writes from restarting Uvicorn mid-request.
 
-### 9.2 Clean Seams for V2 and V3 (Without Premature Complexity)
+### 9.2 Shared-Engine Extension Strategy & Updated Development Roadmap (`D-01`–`D-06`)
 
-| Future Version | Extension Seam in V1 Architecture | How It Plugs In Cleanly |
-| :--- | :--- | :--- |
-| **V2 — Saved Analysis History** | Existing V1 PostgreSQL (`Alembic`) + `DatasetBlobStore` | Adds `analysis_runs` and saved filter-snapshot tables tied to `users.id` alongside long-lived R2 artifacts. |
-| **V2 — Evidence-Based Recommendations** | Consumes aggregated `AnalyticsOutput` from `analytics_service.py` | Pure rules module inspects dynamic thresholds (negative-margin sub-categories, high-discount tiers) and emits non-causal, evidence-linked review items. |
-| **V2 — What-If Discount Simulator** | Reads immutable DataFrame copy from `SessionStore` | Applies hypothetical discount cap in-memory, recomputes KPIs via shared `kpi_calculator`, and attaches mandatory simulation assumptions without mutating stored data. |
-| **V3 — Experimental Forecasting & Baselines** | Consumes monthly aggregated series from `analytics_service.py` | Runs chronological train/holdout splits (`MAE`, `RMSE`, `sMAPE`), evaluates **Seasonal Naive** and **Moving Average** baselines alongside **Statsmodels** ETS/SARIMAX, and returns `experimental: true` metadata. |
+Completed **Phases 1–7 remain sealed and untouched**. Remaining work is ordered by technical dependency with **Saved Analysis History explicitly excluded** and zero duplicate business logic:
+
+#### Shared Engines (Eliminating Overlapping Logic)
+1. **`DiagnosticInsightEngine` (`app/extensions/insight_engine.py` — `NF-03` + `FU-03` + `NF-06`):** Single rule + statistical outlier pass over filtered `DashboardResponse` & pinned DataFrame returning `ObservationFinding` items (`kind = "loss_diagnosis" | "driver_insight" | "anomaly"`).
+2. **`SimulationEngine` (`app/extensions/simulation_service.py` — `PF-01` + `NF-07`):** Single forward discount-cap projection kernel (`L_i = Sales_i / (1 - D_i)` for `D_i < 1`, constant residual) wrapped by an inverse bisection/closed-form solver so `Forward(Reverse(target)) == target` identically.
+3. **`RecommendationRecoveryEngine` (`app/extensions/recommendations_service.py` — `PF-02` + `NF-05`):** Generates threshold-backed non-causal review candidates paired with bounded hypothetical deltas from `SimulationEngine`.
+4. **`TrueProfitCalculator` (`app/extensions/true_profit_service.py` — `NF-04`):** Strictly gated calculator active only when additional expense columns (`NF-01`) or explicit incremental overhead inputs + `confirm_expenses_not_already_deducted=true` are provided.
+
+#### Revised Development Roadmap (`PLANNED ONLY` Beyond Phase 7)
+
+| Phase | Target Scope & Features | Prerequisites | Key Verification Gate |
+|---|---|---|---|
+| **Phases 1–7** *(Completed)* | Repo setup, PostgreSQL schema (`001`–`002`), FastAPI foundation, Auth/CSRF, Upload/Validation/Error Reports, Cleaning/Analytics/Exports, Auth & Dataset Hub UI | Verified (`phase-07-verification-report-r2.md`) | **APPROVED (Locked)** |
+| **Phase 8** *(Planned)* | Core `/dashboard`, `/inspector`, Filtered CSV/JSON/Print Exports + **`NF-12`** (Profitability Matrix), **`FU-01`** (Data Health Score), **`FU-02`** (Data Lineage), **`FU-04`** (Responsive UI) | Phase 7 approved + Phase 8 go-ahead | `AC-04`–`07`, `AC-17`, `UX-AC-01`–`13`, Chrome `1280/768/375` |
+| **Phase 8B** *(Planned)* | **`NF-01`** (Smart Column Mapping w/ confirmation) & **`NF-02`** (Secure `.xlsx` Support via `openpyxl` w/ ZIP/XML bomb & XXE checks) | Phase 8 complete | `AC-18`, ZIP-bomb / `#REF!` / ambiguous-mapping & `512 MB` RSS tests |
+| **Phase 9 (V2)** *(Planned)* | Shared V2 Engines: **`NF-03`**, **`FU-03`** (V2 tier), **`NF-06`** (MAD/IQR), **`PF-02` + `NF-05`**, **`PF-01` + `NF-07`**, conditional **`NF-04`** *(No Saved History DB tables)* | Phase 8 & Phase 8B complete | `AC-09`, math solver parity, double-count rejection, zero-MAD & RSS tests |
+| **Phase 10 (V3)** *(Planned)* | **`PF-03`** Lightweight NumPy/Pandas Forecasting (`Seasonal Naive`, `Moving Average`, pure-NumPy `Holt-Winters` ES) + V3 seasonal residuals (`FU-03`/`NF-06`) | Phase 9 complete | `AC-10`, chronological holdout (`>= 18m`), `512 MB` RSS ceiling (`CLOUD-MEM-TEST-02`) |
+| **Integration & Full Verification** | Complete E2E integration across V1–V3, full regression, security, contrast/responsive Chrome E2E, SHA-256 dataset integrity | Phase 10 complete | Zero open `S1`/`S2` defects |
+| **Online Deployment (Phase 11)** | Cloudflare Pages + `/api/*` Pages Function Proxy, Neon Postgres, Render (`CLOUD_512MB_DEMO` / `CLOUD_2GB_PROD`), R2, Brevo/Resend, GitHub Actions CI/CD, Final Docs | Full Verification passed | `TC-ENV-03`–`04`, live `CLOUD-MEM-TEST-01`/`02` RSS verification |
 
 ---
 

@@ -60,6 +60,13 @@ class InspectorRequest(StrictAnalyticsSchema):
     filters: FilterState = Field(default_factory=FilterState)
 
 
+class MatrixRequest(StrictAnalyticsSchema):
+    filters: FilterState = Field(default_factory=FilterState)
+    sales_threshold: float | None = Field(default=None, ge=0.0)
+    margin_threshold_pct: float = Field(default=0.0, ge=-1000.0, le=1000.0)
+    limit: int = Field(default=250, ge=10, le=250)
+
+
 class KpiSummaryOut(BaseModel):
     total_sales: float
     total_order_line_profit: float
@@ -129,3 +136,16 @@ class InspectorResponse(BaseModel):
     total_items: int
     total_pages: int
     items: list[dict[str, Any]]
+
+
+class MatrixResponse(BaseModel):
+    dataset_id: uuid.UUID
+    row_count: int
+    total_product_groups: int
+    returned_points: int
+    thresholds: dict[str, Any]
+    quadrant_counts: dict[str, int]
+    quadrant_totals: dict[str, dict[str, Any]]
+    points: list[dict[str, Any]]
+    matrix_2d: list[dict[str, Any]]
+    disclaimers: DisclaimersOut

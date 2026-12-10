@@ -7,7 +7,7 @@ import uuid
 import numpy as np
 import pandas as pd
 
-from app.api.schemas.analytics import FilterState, InspectorRequest
+from app.api.schemas.analytics import FilterState, InspectorRequest, MatrixRequest
 from app.core.exceptions import ValidationAppError
 
 DISCLAIMERS: dict[str, str] = {
@@ -968,4 +968,136 @@ def compute_inspector(df: pd.DataFrame, *, req: InspectorRequest) -> dict[str, A
         "total_items": total_items,
         "total_pages": total_pages,
         "items": items,
+    }
+
+
+def compute_profitability_matrix(
+    df: pd.DataFrame,
+    *,
+    dataset_id: uuid.UUID,
+    req: MatrixRequest,
+) -> dict[str, Any]:
+    """Compute Sales x Margin quadrant matrix and 2D Category x Region grid (NF-12)."""
+    filtered = apply_filters(df, req.filters)
+    margin_thresh = float(req.margin_threshold_pct)
+
+    if filtered.empty:
+        return {
+            "dataset_id": dataset_id,
+            "row_count": 0,
+            "total_product_groups": 0,
+            "returned_points": 0,
+            "thresholds": {
+                "sales": _safe_round(req.sales_threshold if req.sales_threshold is not None else 0.0),
+                "margin_pct": _safe_round(margin_thresh),
+                "sales_mode": "custom" if req.sales_threshold is not None else "median",
+            },
+            "quadrant_counts": {"stars": 0, "bleeders": 0, "niche": 0, "drag": 0},
+            "quadrant_totals": {
+                q: {"product_count": 0, "total_sales": 0.0, "total_profit": 0.0}
+                for q in ("stars", "bleeders", "niche", "drag")
+            },
+            "points": [],
+            "matrix_2d": [],
+            "disclaimers": DISCLAIMERS,
+        }
+
+    sales_arr = filtered["Sales"].to_numpy(dtype=np.float64, copy=False)
+    profit_arr = filtered["Profit"].to_numpy(dtype=np.float64, copy=False)
+    disc_arr = filtered["Discount"].to_numpy(dtype=np.float64, copy=False)
+    prod_df = _build_product_groups_df(
+        filtered,
+        sales_arr=sales_arr,
+        profit_arr=profit_arr,
+        disc_arr=disc_arr,
+    )
+
+    sales_thresh = (
+        float(req.sales_threshold)
+        if req.sales_threshold is not None
+        else float(prod_df["total_sales"].median())
+    )
+
+    quadrant_counts = {"stars": 0, "bleeders": 0, "niche": 0, "drag": 0}
+    raw_totals = {
+        q: {"sales": 0.0, "profit": 0.0} for q in ("stars", "bleeders", "niche", "drag")
+    }
+    all_points: list[dict[str, Any]] = []
+
+    for row in prod_df.itertuples(index=False):
+        r_sales = float(row.total_sales)
+        r_profit = float(row.total_profit)
+        margin_val = _safe_margin_pct(r_profit, r_sales)
+        high_sales = r_sales >= sales_thresh
+        high_margin = margin_val is not None and margin_val >= margin_thresh
+        if high_sales and high_margin:
+            quad = "stars"
+        elif high_sales and not high_margin:
+            quad = "bleeders"
+        elif not high_sales and high_margin:
+            quad = "niche"
+        else:
+            quad = "drag"
+
+        quadrant_counts[quad] += 1
+        raw_totals[quad]["sales"] += r_sales
+        raw_totals[quad]["profit"] += r_profit
+
+        all_points.append(
+            {
+                "product_id": str(row.product_id),
+                "product_name": str(row.product_name),
+                "category": str(row.category),
+                "sub_category": str(row.sub_category),
+                "quadrant": quad,
+                "has_id_collision": bool(row.has_id_collision),
+                "has_name_collision": bool(row.has_name_collision),
+                "line_count": int(row.line_count),
+                "units_sold": int(row.units_sold),
+                "total_sales": _safe_round(r_sales),
+                "total_profit": _safe_round(r_profit),
+                "profit_margin_pct": margin_val,
+                "avg_discount_pct": _safe_round(float(row.avg_discount_pct)),
+                "_rank_weight": abs(r_profit) + r_sales,
+            }
+        )
+
+    all_points.sort(key=lambda item: (-item["_rank_weight"], item["product_id"]))
+    bounded_points = all_points[: req.limit]
+    for item in bounded_points:
+        item.pop("_rank_weight", None)
+
+    quadrant_totals = {
+        q: {
+            "product_count": quadrant_counts[q],
+            "total_sales": _safe_round(raw_totals[q]["sales"]),
+            "total_profit": _safe_round(raw_totals[q]["profit"]),
+        }
+        for q in ("stars", "bleeders", "niche", "drag")
+    }
+
+    matrix_2d = _build_dimension_breakdown(
+        filtered,
+        group_cols=["Category", "Region"],
+        output_keys={"Category": "category", "Region": "region"},
+        sales_arr=sales_arr,
+        profit_arr=profit_arr,
+        disc_arr=disc_arr,
+    )
+
+    return {
+        "dataset_id": dataset_id,
+        "row_count": int(len(filtered)),
+        "total_product_groups": len(all_points),
+        "returned_points": len(bounded_points),
+        "thresholds": {
+            "sales": _safe_round(sales_thresh),
+            "margin_pct": _safe_round(margin_thresh),
+            "sales_mode": "custom" if req.sales_threshold is not None else "median",
+        },
+        "quadrant_counts": quadrant_counts,
+        "quadrant_totals": quadrant_totals,
+        "points": bounded_points,
+        "matrix_2d": matrix_2d,
+        "disclaimers": DISCLAIMERS,
     }
