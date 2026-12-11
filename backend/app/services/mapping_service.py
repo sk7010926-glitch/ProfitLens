@@ -11,7 +11,8 @@ from app.core.config import Settings
 from app.core.exceptions import BadRequestError, ValidationAppError
 from app.services.excel_ingestor import (
     EXCEL_FORMULA_ERRORS,
-    inspect_xlsx_sheets_and_sample,
+    detect_excel_format,
+    inspect_excel_sheets_and_sample,
 )
 from app.services.validation_service import (
     MAX_FIELD_SIZE_BYTES,
@@ -181,12 +182,16 @@ def inspect_file_columns_and_sample(
     sheet_name: str | None,
     cfg: Settings,
 ) -> dict[str, Any]:
-    """Inspect .csv or .xlsx headers, sheets, deterministic mappings, and PII-safe preview."""
+    """Inspect .csv, .xlsx, .xlsm, or .xls headers, sheets, deterministic mappings, and PII-safe preview."""
     lower = original_filename.strip().lower()
-    if lower.endswith(".xlsx"):
-        file_format = "xlsx"
-        sheets, selected_sheet, headers, sample_rows, formula_errors = inspect_xlsx_sheets_and_sample(
-            source_path, sheet_name=sheet_name, cfg=cfg
+    excel_fmt = detect_excel_format(lower)
+    if excel_fmt:
+        file_format = excel_fmt
+        sheets, selected_sheet, headers, sample_rows, formula_errors = inspect_excel_sheets_and_sample(
+            source_path,
+            file_format=excel_fmt,
+            sheet_name=sheet_name,
+            cfg=cfg,
         )
         encoding_used = "utf-8"
     elif lower.endswith(".csv"):
@@ -198,7 +203,7 @@ def inspect_file_columns_and_sample(
     else:
         raise BadRequestError(
             code="UNSUPPORTED_FILE_TYPE",
-            message="Only .csv and .xlsx files are supported.",
+            message="Only .csv, .xlsx, .xlsm, and .xls files are supported.",
         )
 
     # Column value vectors for dtype checks

@@ -519,10 +519,10 @@ describe("Dataset hub, validation error reporting, cleaning summary & downloads"
     expect(browseBtn.closest("label")).toBeNull();
     expect(browseBtn).not.toBeDisabled();
 
-    // Client-side checks: non-.csv/.xlsx, empty file, and >5 MB oversized file
+    // Client-side checks: non-CSV/Excel, empty file, and >5 MB oversized file
     const fileInput = container.querySelector('input[type="file"]');
     fireEvent.change(fileInput, { target: { files: [new File(["hello"], "bad.txt", { type: "text/plain" })] } });
-    expect(await screen.findByText(/Only \.csv and \.xlsx files are supported\./i)).toBeInTheDocument();
+    expect(await screen.findByText(/Only \.csv, \.xlsx, \.xlsm, and \.xls files are supported\./i)).toBeInTheDocument();
 
     fireEvent.change(fileInput, { target: { files: [new File([""], "empty.csv", { type: "text/csv" })] } });
     expect(await screen.findByText(/Selected file is empty\./i)).toBeInTheDocument();

@@ -18,7 +18,7 @@
 | **Frontend Hosting (Online)** | **Cloudflare Pages** (Free `$0/mo` + Pages Function `/api/*` proxy) | MVP (V1) | Commercial use allowed on Free tier; unlimited static asset bandwidth; Node `22.x`/`24.x` support; zero-cost same-origin `/api` proxy on `*.pages.dev`. *(Vercel Hobby rejected: non-commercial only.)* |
 | **Backend API** | **Python + FastAPI (+ Uvicorn)** on **Render** (`Free` `$0` demo / `1c-2g` `$25/mo` prod) or **Railway Hobby** (`$5/mo+`) | MVP (V1) | Matches `docs/project-rules.md` (`backend/`), built-in Pydantic validation (`SEC-05`), cookie auth dependencies, `UploadFile` streaming, and native Python `3.13` PaaS deployment. |
 | **Auth & Hashing** | **Host-Only `HttpOnly` Cookie Sessions + `argon2-cffi` + `email-validator`** | MVP (V1) | OWASP-recommended Argon2id (`passlib` rejected due to Python `3.13` breakage), server-side session revocation, and modern `15–128` char passphrase validation (`TOTP` / `2FA` deferred to future versions). |
-| **Data Processing** | **Pandas + NumPy** (+ **`openpyxl`** in Phase 8B for `.xlsx`) | MVP (V1 / Phase 8B) | Handles `utf-8`, `utf-8-sig`, and `cp1252` CSV decoding, string-typed 5-digit ZIP padding, whitespace cleanup, vectorized KPI/groupby math, and bounded read-only `.xlsx` worksheet conversion (`NF-02`). |
+| **Data Processing** | **Pandas + NumPy** (+ **`openpyxl` & `xlrd`** in Phase 8B for `.xlsx`/`.xlsm`/`.xls`) | MVP (V1 / Phase 8B) | Handles `utf-8`, `utf-8-sig`, and `cp1252` CSV decoding, string-typed 5-digit ZIP padding, whitespace cleanup, vectorized KPI/groupby math, read-only `.xlsx`/`.xlsm` worksheet conversion (`openpyxl`, `keep_vba=False`), and bounded read-only legacy `.xls` BIFF conversion (`xlrd`, `on_demand=True`) (`NF-02`). |
 | **Report Export** | **Server-safe CSV / JSON + Browser Print-to-PDF (`@media print`)** | MVP (V1) | Zero extra PDF binary dependencies; keeps vector Recharts sharp and guarantees authorized exports match filtered dashboard state (`FR-V1-11`, `SEC-03`). |
 | **Primary Database** | **PostgreSQL 16+** (**Neon** Free `$0/mo` cloud; local Docker/Postgres dev & CI) via **`SQLAlchemy 2.x` + `Alembic` + `psycopg[binary]`** | MVP (V1)–V3 | Durable multi-user ACID storage across PaaS restarts (`Render Free DB` 30-day delete & `Supabase` 7-day manual pause rejected); supports real PostgreSQL integration tests in CI/local dev. |
 | **Dataset Blob Storage** | **Cloudflare R2** (`$0/mo` up to `10 GB`, card required) via `boto3`, or **Local `backend/tmp/`** (dev) / **Ephemeral Fallback** | MVP (V1) | Preserves cleaned datasets across ephemeral container restarts (`$0` egress); card-free demos fallback to container temp + `404` re-upload recovery. |
@@ -160,8 +160,10 @@ No dependencies are installed in this phase. Below is the planned separation so 
   - Runtime: `fastapi`, `uvicorn[standard]` (or `uvicorn`), `python-multipart`, `pandas`, `numpy`, `sqlalchemy`, `alembic`, `psycopg[binary,pool]`, `argon2-cffi`, `email-validator`, `boto3` (Cloudflare R2 S3 client), `httpx` (also used for Resend/Brevo REST email API calls)
   - Test: `pytest`, `httpx` (required by FastAPI `TestClient`)
 
-### Version 1 — Phase 8B Extension Dependency
-- **Backend (`backend/requirements.txt`):** **`openpyxl>=3.1.5`** (MIT, `₹0`) — strictly for bounded read-only `.xlsx` (`read_only=True, data_only=True, keep_vba=False`) worksheet conversion in `NF-02` *(added only when Phase 8B begins after owner approval)*.
+### Version 1 — Phase 8B Extension Dependencies
+- **Backend (`backend/requirements.txt`):**
+  - **`openpyxl>=3.1.5,<4.0.0`** (MIT, `₹0`) — strictly for bounded read-only `.xlsx` and `.xlsm` (`read_only=True, data_only=True, keep_vba=False`) worksheet conversion in `NF-02` without executing macros.
+  - **`xlrd>=2.0.1,<3.0.0`** (BSD-3-Clause, `₹0`) — pure-Python read-only legacy BIFF `.xls` (`on_demand=True`) worksheet conversion with strict OLE2 signature, row/col/cell caps, encrypted-file rejection, and non-execution of macros/links.
 
 ### Version 2 — Additional Dependencies (Shared Engines)
 - **Backend:** **None (`0` extra packages)** — `NF-03` (`Profit Doctor`), `FU-03` (`Business Insights`), `NF-06` (`MAD/IQR Anomalies`), `PF-01` + `NF-07` (`Simulator` + `Reverse Solver`), `PF-02` + `NF-05` (`Recommendations` + `Recovery`), and `NF-04` (`Conditional True Profit`) run entirely on existing **NumPy + Pandas**. *(Saved Analysis History DB schema is excluded per owner decision.)*
@@ -193,7 +195,7 @@ Because no packages have been installed yet, exact version pins, `win_amd64` pre
   - `pandas` (`>=2.2.3`) & `numpy` (`>=2.1.0`) — verify prebuilt Windows `cp313` `win_amd64` wheels so no Microsoft C++ Build Tools compiler is needed.
   - `sqlalchemy` (`>=2.0.36`), `alembic` (`>=1.14`), `psycopg[binary,pool]` (`>=3.2`, official `cp313` Windows & Linux binary wheels verified in docs; verify install-time).
   - `argon2-cffi` (`>=23.1.0`), `email-validator` (`>=2.2.0`), `boto3` (`>=1.35`) — verify `cp313` `win_amd64` wheels at install time (documented Argon2 fallback: stdlib `hashlib.scrypt` or `bcrypt >= 4.2`).
-  - **`openpyxl`** (`>= 3.1.5`) for Phase 8B `.xlsx` parsing — verify pure-Python wheel on Windows/Linux before Phase 8B *(zero extra V2/V3 ML dependencies required on `CLOUD_512MB_DEMO` per `D-05`; `statsmodels`/`scikit-learn` remain optional for verified `CLOUD_2GB_PROD` only)*.
+  - **`openpyxl`** (`>= 3.1.5`) & **`xlrd`** (`>= 2.0.1`) for Phase 8B `.xlsx`/`.xlsm`/`.xls` parsing — pure-Python wheels on Windows/Linux (`₹0` open source) *(zero extra V2/V3 ML dependencies required on `CLOUD_512MB_DEMO` per `D-05`; `statsmodels`/`scikit-learn` remain optional for verified `CLOUD_2GB_PROD` only)*.
 - **Database & Hosting Verification:** Verify local PostgreSQL 16+ (Docker Desktop or native Windows Postgres) for integration tests, plus Cloudflare Pages `NODE_VERSION=24.18.0` (or `22.x` fallback) and Render/Railway deploy build logs.
 
 ---
@@ -256,7 +258,7 @@ Per `docs/project-rules.md` Rule 6 & Rule 7, the root directory (`ProfitLens/`) 
 
 | Tier | Final Approved Candidate Stack |
 | :--- | :--- |
-| **MVP (V1 — Phases 1–8 & 8B)** | **Frontend:** React `18.3.1` + `react-router-dom` + Vite + JS + CSS + Recharts + `@media print`, hosted on **Cloudflare Pages** (`/api/*` Proxy)<br>**Backend:** Python `3.13.7` + FastAPI + Uvicorn + **PostgreSQL 16 (`Neon` / local)** + `SQLAlchemy 2.x` + `Alembic` + `psycopg[binary,pool]` + `argon2-cffi` + `email-validator` + `boto3` + **Brevo/Resend** + Pandas + NumPy + `python-multipart` *(+ **`openpyxl`** in Phase 8B for `.xlsx`)* |
+| **MVP (V1 — Phases 1–8 & 8B)** | **Frontend:** React `18.3.1` + `react-router-dom` + Vite + JS + CSS + Recharts + `@media print`, hosted on **Cloudflare Pages** (`/api/*` Proxy)<br>**Backend:** Python `3.13.7` + FastAPI + Uvicorn + **PostgreSQL 16 (`Neon` / local)** + `SQLAlchemy 2.x` + `Alembic` + `psycopg[binary,pool]` + `argon2-cffi` + `email-validator` + `boto3` + **Brevo/Resend** + Pandas + NumPy + `python-multipart` *(+ **`openpyxl`** & **`xlrd`** in Phase 8B for `.xlsx`/`.xlsm`/`.xls`)* |
 | **Advanced (V2 — Shared Engines)** | **Zero new packages** (`NumPy` + `Pandas` shared `insight_engine`, `recommendations_service`, `simulation_service`, `true_profit_service`; Saved History excluded) |
 | **Intelligent (V3 — Lightweight Forecasting)** | **Zero new mandatory packages** (`NumPy` + `Pandas` Seasonal Naive, Moving Average & lightweight Holt-Winters protecting `512 MB` RAM; `statsmodels`/`scikit-learn` optional on `CLOUD_2GB_PROD` only) |
 

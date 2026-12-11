@@ -18,6 +18,7 @@ from app.core.config import BACKEND_DIR, PROFILE_DEFAULTS, Settings, get_databas
 from app.db.database import dispose_db_engine
 from app.main import create_app
 from app.services.validation_service import REQUIRED_COLUMNS
+from tests.xls_test_helper import build_biff8_xls
 
 CSRF_HEADERS = {
     "Origin": "http://localhost:5173",
@@ -392,12 +393,12 @@ def test_excel_security_bom_xxe_macro_formula_and_csv_parity_tc_p8b_02(
     assert dash_xlsx["kpis"] == dash_csv["kpis"]
 
     # Security rejections:
-    # 1. Legacy OLE2 .xls -> 400
+    # 1. Corrupt / dummy OLE2 .xls -> 400
     assert (
         client.post(
             "/api/datasets/inspect-columns",
             headers=CSRF_HEADERS,
-            files={"file": ("legacy.xls", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1dummy", "application/vnd.ms-excel")},
+            files={"file": ("corrupt.xls", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1dummy", "application/vnd.ms-excel")},
         ).status_code
         == 400
     )
@@ -530,3 +531,211 @@ def test_excel_5mb_cloud_512mb_rss_budget_mem_test_ex_01(tmp_path: Path, pg_p8b_
     rss_mb = psutil.Process(os.getpid()).memory_info().rss / (1024 * 1024)
     print(f"[MEM-TEST-EX-01 20k .xlsx ({len(raw_xlsx) / (1024 * 1024):.2f} MB)] rss_mb={rss_mb:.2f}")
     assert rss_mb < 512.0
+
+
+def test_xlsm_and_xls_parity_security_and_memory_tc_p8b_02_ext(
+    tmp_path: Path, pg_p8b_env
+) -> None:
+    """Extend TC-P8B-02 / MEM-TEST-EX-01: .xlsm (openpyxl keep_vba=False) & .xls (xlrd on_demand) parity, security & RSS."""
+    _, db_url, _ = pg_p8b_env
+    demo_app = create_app(_settings(tmp_path / "ext_ex", db_url, "CLOUD_512MB_DEMO"))
+    client = TestClient(demo_app)
+    _register_and_verify(client, demo_app, email="excel_ext@example.com", verify=True)
+
+    # Row 1 includes integer 2116 so cleaner pads to "02116" consistently across CSV/XLSX/XLSM/XLS
+    row1 = [
+        1, "CA-2026-88001", "2026-06-01", "2026-06-04", "Second Class",
+        "CG-881", "Alice Client", "Corporate", "United States", "Cambridge",
+        "Massachusetts", 2116, "East", "OFF-ST-8801", "Office Supplies",
+        "Storage", "Archive Box", 180.50, 3, 0.10, 36.10,
+    ]
+    row2 = [
+        2, "CA-2026-88002", "2026-06-02", "2026-06-05", "Standard Class",
+        "CG-882", "Bob Client", "Consumer", "United States", "Austin",
+        "Texas", 78701, "Central", "FUR-TA-8802", "Furniture",
+        "Tables", "Drafting Desk", 400.00, 2, 0.30, -45.00,
+    ]
+    headers = list(REQUIRED_COLUMNS)
+    xlsx_bytes = _make_xlsx_bytes({"Summary": [["Info"], ["Sheet 1"]], "Orders": [headers, row1, row2]})
+
+    # Build valid .xlsm containing harmless dummy xl/vbaProject.bin (must NEVER execute, read via keep_vba=False)
+    xlsm_buf = BytesIO()
+    with zipfile.ZipFile(BytesIO(xlsx_bytes), "r") as zin, zipfile.ZipFile(xlsm_buf, "w") as zout:
+        for item in zin.infolist():
+            zout.writestr(item, zin.read(item.filename))
+        zout.writestr("xl/vbaProject.bin", b"VBA_MACRO_PAYLOAD_IGNORED_READONLY")
+    xlsm_bytes = xlsm_buf.getvalue()
+
+    # Build valid multi-sheet BIFF8 .xls
+    xls_bytes = build_biff8_xls({"Summary": [["Info"], ["Sheet 1"]], "Orders": [headers, row1, row2]})
+
+    confirmed_map = {col: col for col in REQUIRED_COLUMNS}
+    csv_text = "\n".join(
+        [",".join(headers), ",".join(str(x) for x in row1), ",".join(str(x) for x in row2)]
+    ) + "\n"
+
+    # 1. Inspect .xlsm & .xls sheets + PII redaction
+    probe_xlsm = client.post(
+        "/api/datasets/inspect-columns",
+        headers=CSRF_HEADERS,
+        data={"sheet_name": "Orders"},
+        files={"file": ("orders.xlsm", xlsm_bytes, "application/vnd.ms-excel.sheet.macroEnabled.12")},
+    )
+    assert probe_xlsm.status_code == 200
+    assert probe_xlsm.json()["file_format"] == "xlsm"
+    assert probe_xlsm.json()["sheets"] == ["Summary", "Orders"]
+    assert probe_xlsm.json()["sample_rows"][0]["Customer Name"] == "[REDACTED]"
+
+    probe_xls = client.post(
+        "/api/datasets/inspect-columns",
+        headers=CSRF_HEADERS,
+        data={"sheet_name": "Orders"},
+        files={"file": ("orders.xls", xls_bytes, "application/vnd.ms-excel")},
+    )
+    assert probe_xls.status_code == 200
+    assert probe_xls.json()["file_format"] == "xls"
+    assert probe_xls.json()["sheets"] == ["Summary", "Orders"]
+    assert probe_xls.json()["sample_rows"][0]["Postal Code"] == "[REDACTED]"
+
+    # 2. 4-Way Financial Parity: CSV == XLSX == XLSM == XLS
+    def _upload_and_kpi(fname: str, raw: bytes, ctype: str, is_csv: bool = False) -> dict:
+        if is_csv:
+            up = client.post("/api/datasets/upload", headers=CSRF_HEADERS, files={"file": (fname, raw, ctype)})
+        else:
+            up = client.post(
+                "/api/datasets/upload",
+                headers=CSRF_HEADERS,
+                data={
+                    "sheet_name": "Orders",
+                    "column_mapping": json.dumps(confirmed_map),
+                    "mapping_confirmed": "true",
+                },
+                files={"file": (fname, raw, ctype)},
+            )
+        assert up.status_code == 201, up.text
+        detail = up.json()
+        ds_id = detail["dataset_id"]
+        kpi = client.post(f"/api/datasets/{ds_id}/dashboard", headers=CSRF_HEADERS, json={}).json()["kpis"]
+        # Free quota slot cleanly after capture (CLOUD_512MB_DEMO max 3 active datasets)
+        assert client.delete(f"/api/datasets/{ds_id}", headers=CSRF_HEADERS).status_code == 200
+        return {"detail": detail, "kpis": kpi}
+
+    res_csv = _upload_and_kpi("p.csv", csv_text.encode("utf-8"), "text/csv", is_csv=True)
+    res_xlsx = _upload_and_kpi("p.xlsx", xlsx_bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    res_xlsm = _upload_and_kpi("p.xlsm", xlsm_bytes, "application/vnd.ms-excel.sheet.macroEnabled.12")
+    res_xls = _upload_and_kpi("p.xls", xls_bytes, "application/vnd.ms-excel")
+
+    assert res_xlsm["detail"]["lineage"][0]["details"]["file_format"] == "xlsm"
+    assert res_xls["detail"]["lineage"][0]["details"]["file_format"] == "xls"
+    assert res_xlsx["kpis"] == res_csv["kpis"]
+    assert res_xlsm["kpis"] == res_csv["kpis"]
+    assert res_xls["kpis"] == res_csv["kpis"]
+    assert res_xlsm["detail"]["cleaning_summary"]["postal_codes_padded"] == 1
+    assert res_xls["detail"]["cleaning_summary"]["postal_codes_padded"] == 1
+
+    # 3. Format-specific security blocks:
+    # - Spoofed ZIP renamed to .xls -> 400 INVALID_WORKBOOK
+    assert (
+        client.post(
+            "/api/datasets/inspect-columns",
+            headers=CSRF_HEADERS,
+            files={"file": ("spoof.xls", xlsx_bytes, "application/vnd.ms-excel")},
+        ).status_code
+        == 400
+    )
+    # - Encrypted BIFF8 .xls (FILEPASS) -> 400 ENCRYPTED_WORKBOOK_REJECTED
+    enc_xls = build_biff8_xls({"Orders": [headers, row1]}, inject_filepass=True)
+    enc_res = client.post(
+        "/api/datasets/inspect-columns",
+        headers=CSRF_HEADERS,
+        files={"file": ("secret.xls", enc_xls, "application/vnd.ms-excel")},
+    )
+    assert enc_res.status_code == 400
+    assert enc_res.json()["code"] == "ENCRYPTED_WORKBOOK_REJECTED"
+
+    # - Formula error cell (#REF! code=23) inside .xls financial column -> 422 EXCEL_FORMULA_ERROR
+    bad_xls_row = list(row1)
+    bad_xls_row[17] = {"error_code": 23}
+    err_xls = build_biff8_xls({"Orders": [headers, bad_xls_row]})
+    err_xls_res = client.post(
+        "/api/datasets/upload",
+        headers=CSRF_HEADERS,
+        data={"sheet_name": "Orders", "column_mapping": json.dumps(confirmed_map), "mapping_confirmed": "true"},
+        files={"file": ("err.xls", err_xls, "application/vnd.ms-excel")},
+    )
+    assert err_xls_res.status_code == 422
+    assert err_xls_res.json()["code"] == "EXCEL_FORMULA_ERROR"
+
+    # - Unexpected non-VBA binary or external link inside .xlsm -> 422
+    bad_xlsm_buf = BytesIO()
+    with zipfile.ZipFile(BytesIO(xlsm_bytes), "r") as zin, zipfile.ZipFile(bad_xlsm_buf, "w") as zout:
+        for item in zin.infolist():
+            zout.writestr(item, zin.read(item.filename))
+        zout.writestr("xl/embeddings/oleObject1.bin", b"UNEXPECTED_BIN")
+    assert (
+        client.post(
+            "/api/datasets/inspect-columns",
+            headers=CSRF_HEADERS,
+            files={"file": ("bad_bin.xlsm", bad_xlsm_buf.getvalue(), "application/octet-stream")},
+        ).status_code
+        == 422
+    )
+
+    # 4. Free-tier RSS checks on multi-MB .xls (7,500 rows) & .xlsm (20,000 rows) under CLOUD_512MB_DEMO
+    big_xls_rows = [headers] + [
+        [
+            i, f"CA-2026-{i:06d}", "2026-06-01", "2026-06-04", "Standard Class",
+            f"CUST-{i % 100}", f"Cust {i % 100}", "Consumer", "United States",
+            "Boston", "Massachusetts", 2116, "East", f"OFF-ST-{i % 40:04d}",
+            "Office Supplies", "Storage", f"Tray {i % 40}", 120.0, 2, 0.1, 24.0,
+        ]
+        for i in range(1, 7_501)
+    ]
+    big_xls_bytes = build_biff8_xls({"Orders": big_xls_rows})
+    assert len(big_xls_bytes) <= 5 * 1024 * 1024
+    up_big_xls = client.post(
+        "/api/datasets/upload",
+        headers=CSRF_HEADERS,
+        data={"sheet_name": "Orders", "column_mapping": json.dumps(confirmed_map), "mapping_confirmed": "true"},
+        files={"file": ("scale_7500.xls", big_xls_bytes, "application/vnd.ms-excel")},
+    )
+    assert up_big_xls.status_code == 201
+    big_xls_id = up_big_xls.json()["dataset_id"]
+    assert client.post(f"/api/datasets/{big_xls_id}/dashboard", headers=CSRF_HEADERS, json={}).status_code == 200
+    rss_xls_mb = psutil.Process(os.getpid()).memory_info().rss / (1024 * 1024)
+    print(f"[MEM-TEST-EX-02 .xls ({len(big_xls_bytes) / (1024 * 1024):.2f} MB, 7500 rows)] rss_mb={rss_xls_mb:.2f}")
+    assert rss_xls_mb < 512.0
+    assert client.delete(f"/api/datasets/{big_xls_id}", headers=CSRF_HEADERS).status_code == 200
+
+    wb_m = openpyxl.Workbook(write_only=True)
+    ws_m = wb_m.create_sheet(title="Orders")
+    ws_m.append(headers)
+    for idx in range(1, 20_001):
+        ws_m.append([
+            idx, f"CA-2026-{idx:06d}", "2026-06-01", "2026-06-04", "Standard Class",
+            f"CUST-{idx % 200}", f"Cust {idx % 200}", "Consumer", "United States",
+            "Boston", "Massachusetts", "02116", "East", f"OFF-ST-{idx % 50:04d}",
+            "Office Supplies", "Storage", f"Tray {idx % 50}", 125.00, 2, 0.10, 22.50,
+        ])
+    buf_m = BytesIO()
+    wb_m.save(buf_m)
+    wb_m.close()
+    xlsm_scale_buf = BytesIO()
+    with zipfile.ZipFile(BytesIO(buf_m.getvalue()), "r") as zin, zipfile.ZipFile(xlsm_scale_buf, "w") as zout:
+        for item in zin.infolist():
+            zout.writestr(item, zin.read(item.filename))
+        zout.writestr("xl/vbaProject.bin", b"VBA_STREAM_IGNORED")
+    raw_big_xlsm = xlsm_scale_buf.getvalue()
+    assert len(raw_big_xlsm) <= 5 * 1024 * 1024
+    up_big_xlsm = client.post(
+        "/api/datasets/upload",
+        headers=CSRF_HEADERS,
+        data={"sheet_name": "Orders", "column_mapping": json.dumps(confirmed_map), "mapping_confirmed": "true"},
+        files={"file": ("scale_20k.xlsm", raw_big_xlsm, "application/vnd.ms-excel.sheet.macroEnabled.12")},
+    )
+    assert up_big_xlsm.status_code == 201
+    big_xlsm_id = up_big_xlsm.json()["dataset_id"]
+    assert client.post(f"/api/datasets/{big_xlsm_id}/dashboard", headers=CSRF_HEADERS, json={}).status_code == 200
+    rss_xlsm_mb = psutil.Process(os.getpid()).memory_info().rss / (1024 * 1024)
+    print(f"[MEM-TEST-EX-03 .xlsm ({len(raw_big_xlsm) / (1024 * 1024):.2f} MB, 20000 rows)] rss_mb={rss_xlsm_mb:.2f}")
+    assert rss_xlsm_mb < 512.0

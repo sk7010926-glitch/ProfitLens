@@ -179,10 +179,12 @@ describe("Phase 8B Smart Column Mapping (NF-01) & Excel Worksheet Modal (NF-02 /
     await screen.findByText(/Upload Custom Retail CSV \/ Excel/i);
     const fileInput = container.querySelector('input[type="file"]');
 
-    // Reject legacy .xls safely
-    const xlsFile = new File(["ole2"], "legacy.xls", { type: "application/vnd.ms-excel" });
-    fireEvent.change(fileInput, { target: { files: [xlsFile] } });
-    expect(await screen.findByText(/Only \.csv and \.xlsx files are supported\./i)).toBeInTheDocument();
+    // Reject unsupported spreadsheet format (.ods) safely
+    const odsFile = new File(["ods"], "legacy.ods", { type: "application/vnd.oasis.opendocument.spreadsheet" });
+    fireEvent.change(fileInput, { target: { files: [odsFile] } });
+    expect(
+      await screen.findByText(/Only \.csv, \.xlsx, \.xlsm, and \.xls files are supported\./i)
+    ).toBeInTheDocument();
 
     // Select valid .xlsx -> opens ColumnMappingModal cleanly (never auto-uploads!)
     const xlsxFile = new File(["pkzip"], "sales_workbook.xlsx", {
@@ -215,5 +217,62 @@ describe("Phase 8B Smart Column Mapping (NF-01) & Excel Worksheet Modal (NF-02 /
 
     await waitFor(() => expect(uploadConfirmed).toBe(true));
     expect(await screen.findByText(/User Confirmed/i)).toBeInTheDocument();
+    expect(screen.getByText("XLSX")).toBeInTheDocument();
+  }, 15000);
+
+  it("opens ColumnMappingModal for .xlsm with read-only macro guard notice and .xls format badge", async () => {
+    const fetchMock = vi.fn((url) => {
+      if (url === "/api/auth/me") return jsonResponse(VERIFIED_ME);
+      if (url === "/api/datasets") return jsonResponse({ datasets: [], quota: VERIFIED_ME.quota });
+      if (url === "/api/datasets/error-reports") {
+        return jsonResponse({ reports: [], quota: { active_reports: 0, max_reports: 10, storage_used_bytes: 0 } });
+      }
+      if (url === "/api/datasets/inspect-columns") {
+        const isXlsm = fetchMock.mock.calls.filter(([u]) => u === "/api/datasets/inspect-columns").length === 1;
+        return jsonResponse({
+          file_format: isXlsm ? "xlsm" : "xls",
+          encoding_used: "utf-8",
+          sheets: ["Orders"],
+          selected_sheet: "Orders",
+          source_columns: REQUIRED_COLS,
+          required_columns: REQUIRED_COLS,
+          suggested_mapping: Object.fromEntries(REQUIRED_COLS.map((c) => [c, c])),
+          confidence: Object.fromEntries(REQUIRED_COLS.map((c) => [c, 1.0])),
+          ambiguous_fields: [],
+          missing_required_columns: [],
+          formula_errors_detected: [],
+          requires_confirmation: true,
+          sample_rows: [{ "Order ID": "CA-1", "Customer Name": "[REDACTED]" }],
+        });
+      }
+      return jsonResponse({});
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { container } = render(
+      <MemoryRouter initialEntries={["/dataset"]}>
+        <ProfitLensRoutes />
+      </MemoryRouter>
+    );
+
+    await screen.findByText(/Upload Custom Retail CSV \/ Excel/i);
+    const fileInput = container.querySelector('input[type="file"]');
+
+    // Test .xlsm macro guard banner
+    const xlsmFile = new File(["pk"], "macro_orders.xlsm", {
+      type: "application/vnd.ms-excel.sheet.macroEnabled.12",
+    });
+    fireEvent.change(fileInput, { target: { files: [xlsmFile] } });
+    fireEvent.click(screen.getByRole("button", { name: /Upload & Validate File/i }));
+
+    expect(await screen.findByText("Excel Macro (.xlsm)")).toBeInTheDocument();
+    expect(screen.getByText(/Safe Read-Only Mode \(\.xlsm\)/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+    // Test .xls format badge
+    const xlsFile = new File(["ole2"], "legacy_orders.xls", { type: "application/vnd.ms-excel" });
+    fireEvent.change(fileInput, { target: { files: [xlsFile] } });
+    fireEvent.click(screen.getByRole("button", { name: /Upload & Validate File/i }));
+    expect(await screen.findByText("Excel 97-2003 (.xls)")).toBeInTheDocument();
   }, 15000);
 });

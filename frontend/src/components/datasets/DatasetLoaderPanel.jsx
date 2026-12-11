@@ -21,8 +21,8 @@ export default function DatasetLoaderPanel({
       return false;
     }
     const lowerName = (file.name || "").toLowerCase();
-    if (!lowerName.endsWith(".csv") && !lowerName.endsWith(".xlsx")) {
-      setClientGateError("Only .csv and .xlsx files are supported.");
+    if (!/\.(csv|xlsx|xlsm|xls)$/i.test(lowerName)) {
+      setClientGateError("Only .csv, .xlsx, .xlsm, and .xls files are supported.");
       setSelectedFile(null);
       return false;
     }
@@ -97,8 +97,8 @@ export default function DatasetLoaderPanel({
         title="Upload Custom Retail CSV / Excel"
         subtitle={
           maxUploadSizeMb != null
-            ? `Max size: ${maxUploadSizeMb} MB | .csv (UTF-8, UTF-8-SIG, cp1252) or .xlsx`
-            : "Server-enforced size limit | .csv (UTF-8, UTF-8-SIG, cp1252) or .xlsx"
+            ? `Max size: ${maxUploadSizeMb} MB | .csv, .xlsx, .xlsm, or .xls`
+            : "Server-enforced size limit | .csv, .xlsx, .xlsm, or .xls"
         }
         headerRight={<Badge tone="neutral">21 Required Columns</Badge>}
       >
@@ -118,7 +118,7 @@ export default function DatasetLoaderPanel({
               id={fileInputId}
               ref={fileInputRef}
               type="file"
-              accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+              accept=".csv,.xlsx,.xlsm,.xls,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel.sheet.macroEnabled.12,application/vnd.ms-excel"
               aria-label="Choose CSV or Excel file to upload"
               onChange={handleFileSelect}
               disabled={!emailVerified || ingesting}
@@ -127,8 +127,9 @@ export default function DatasetLoaderPanel({
 
             <div className="pl-stack-sm" style={{ alignItems: "center" }}>
               <p style={{ margin: 0, fontWeight: 500 }}>
-                Drag &amp; drop a <span className="mono">.csv</span> or{" "}
-                <span className="mono">.xlsx</span> file here, or choose from your computer
+                Drag &amp; drop a <span className="mono">.csv</span>,{" "}
+                <span className="mono">.xlsx</span>, <span className="mono">.xlsm</span>, or{" "}
+                <span className="mono">.xls</span> file here, or choose from your computer
               </p>
               <Button
                 variant="secondary"

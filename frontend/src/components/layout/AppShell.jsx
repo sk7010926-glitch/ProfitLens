@@ -70,7 +70,13 @@ export default function AppShell() {
             {activeDataset ? (
               <div className="pl-active-dataset-pill" title={activeDataset.display_name}>
                 <Badge tone={activeDataset.source_type === "builtin" ? "info" : "neutral"}>
-                  {activeDataset.source_type === "builtin" ? "Built-In" : "CSV"}
+                  {activeDataset.source_type === "builtin"
+                    ? "Built-In"
+                    : (
+                        activeDataset.lineage?.[0]?.details?.file_format ||
+                        activeDataset.display_name?.match(/\.(xlsx|xlsm|xls)$/i)?.[1] ||
+                        "CSV"
+                      ).toUpperCase()}
                 </Badge>
                 <span className="pl-active-dataset-name">{activeDataset.display_name}</span>
                 <span className="tabular-nums pl-muted">

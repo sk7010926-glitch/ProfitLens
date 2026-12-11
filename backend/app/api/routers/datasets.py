@@ -92,7 +92,11 @@ async def _stream_upload_to_staging(
         max_upload_size_mb=cfg.max_upload_size_mb,
     )
     dataset_service.staging_dir.mkdir(parents=True, exist_ok=True)
-    ext = ".xlsx" if filename.strip().lower().endswith(".xlsx") else ".csv"
+    lower_name = filename.strip().lower()
+    ext = next(
+        (candidate for candidate in (".xlsx", ".xlsm", ".xls") if lower_name.endswith(candidate)),
+        ".csv",
+    )
     staged_raw = dataset_service.staging_dir / f"raw_{uuid.uuid4().hex}{ext}"
     max_bytes = cfg.max_upload_size_mb * 1024 * 1024
     total_bytes = 0
@@ -130,7 +134,7 @@ async def inspect_columns(
     db: Session = Depends(get_db),
     dataset_service: DatasetService = Depends(get_dataset_service),
 ) -> InspectColumnsResponse:
-    """Probe .csv or .xlsx sheets, headers, deterministic mapping confidence & PII-safe preview."""
+    """Probe .csv, .xlsx, .xlsm, or .xls sheets, headers, mapping confidence & PII-safe preview."""
     dataset_service.rate_limiter.consume(
         db,
         bucket_key=f"inspect:hr:{verified_user.id}",

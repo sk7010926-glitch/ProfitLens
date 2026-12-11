@@ -23,7 +23,7 @@ from app.services.cleaning_service import (
     compute_data_health_score,
 )
 from app.services.error_report_service import ErrorReportService
-from app.services.excel_ingestor import stream_xlsx_to_canonical_csv
+from app.services.excel_ingestor import detect_excel_format, stream_excel_to_canonical_csv
 from app.services.mapping_service import (
     inspect_file_columns_and_sample,
     parse_and_validate_column_mapping,
@@ -320,8 +320,9 @@ class DatasetService:
             original_filename,
             fallback="Sample - Superstore.csv" if source_type == "builtin" else "upload.csv",
         )
-        is_xlsx = display_name.lower().endswith(".xlsx") or source_path.suffix.lower() == ".xlsx"
-        file_format = "xlsx" if is_xlsx else "csv"
+        excel_fmt = detect_excel_format(display_name) or detect_excel_format(source_path.name)
+        is_excel = excel_fmt is not None
+        file_format = excel_fmt or "csv"
 
         with self.concurrency.acquire("ingestion"):
             reservation = self._reserve_uploading_slot(
@@ -340,7 +341,8 @@ class DatasetService:
                 source_sha256 = _compute_file_sha256(source_path)
                 validation_input_path = source_path
 
-                if is_xlsx:
+                if is_excel:
+                    assert excel_fmt is not None
                     probe = inspect_file_columns_and_sample(
                         source_path,
                         original_filename=display_name,
@@ -370,9 +372,10 @@ class DatasetService:
                             k: v for k, v in probe["suggested_mapping"].items() if v is not None
                         }
 
-                    staged_converted_csv = self.staging_dir / f"{uuid.uuid4().hex}_xlsx_norm.csv"
-                    conv = stream_xlsx_to_canonical_csv(
+                    staged_converted_csv = self.staging_dir / f"{uuid.uuid4().hex}_{excel_fmt}_norm.csv"
+                    conv = stream_excel_to_canonical_csv(
                         source_path,
+                        file_format=excel_fmt,
                         output_csv_path=staged_converted_csv,
                         sheet_name=probe["selected_sheet"],
                         column_mapping=confirmed_map,

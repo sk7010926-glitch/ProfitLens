@@ -1,6 +1,13 @@
 import { useEffect, useId, useMemo, useState } from "react";
 import { Alert, Badge, Button, Modal } from "../ui/index.js";
 
+const FORMAT_BADGE_LABELS = {
+  xlsx: "Excel (.xlsx)",
+  xlsm: "Excel Macro (.xlsm)",
+  xls: "Excel 97-2003 (.xls)",
+  csv: "CSV",
+};
+
 function confidenceBadge(score, isAmbiguous, mappedValue) {
   if (!mappedValue) return <Badge tone="fail">Unmapped</Badge>;
   if (mappedValue === "__AUTO__") return <Badge tone="info">Auto 1..N</Badge>;
@@ -97,7 +104,7 @@ export default function ColumnMappingModal({
       <div className="pl-stack-md pl-mapping-modal-body">
         <div className="pl-row-between">
           <div className="pl-row-wrap">
-            <Badge tone="info">{probe.file_format === "xlsx" ? "Excel (.xlsx)" : "CSV"}</Badge>
+            <Badge tone="info">{FORMAT_BADGE_LABELS[probe.file_format] || "CSV"}</Badge>
             <Badge tone="neutral">Encoding: {probe.encoding_used}</Badge>
             <Badge tone="neutral">{probe.source_columns?.length || 0} Source Columns</Badge>
           </div>
@@ -105,6 +112,13 @@ export default function ColumnMappingModal({
             <Badge tone="warn">{ambiguousSet.size} Ambiguous Field(s)</Badge>
           )}
         </div>
+
+        {probe.file_format === "xlsm" && (
+          <Alert tone="info" title="Safe Read-Only Mode (.xlsm)">
+            Workbook macros (VBA) and embedded external links are stripped and never executed. Only
+            cached worksheet values are imported.
+          </Alert>
+        )}
 
         {probe.sheets && probe.sheets.length > 0 && (
           <div className="pl-field">

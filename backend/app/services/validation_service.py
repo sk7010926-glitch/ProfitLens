@@ -238,12 +238,12 @@ def validate_file_gate(
     file_size_bytes: int,
     max_upload_size_mb: int,
 ) -> None:
-    """Enforce VAL-01 extension (.csv or .xlsx), non-empty, and tier file-size gate."""
+    """Enforce VAL-01 extension (.csv, .xlsx, .xlsm, or .xls), non-empty, and tier file-size gate."""
     lower = (filename or "").strip().lower()
-    if not lower.endswith((".csv", ".xlsx")):
+    if not lower.endswith((".csv", ".xlsx", ".xlsm", ".xls")):
         raise BadRequestError(
             code="MALFORMED_CSV",
-            message="Only .csv and .xlsx files are supported.",
+            message="Only .csv, .xlsx, .xlsm, and .xls files are supported.",
         )
     if file_size_bytes <= 0:
         raise BadRequestError(

@@ -265,7 +265,8 @@ export function DatasetProvider({ children }) {
         });
         if (seq !== detailSeqRef.current || rSeq !== reportSeqRef.current) return null;
 
-        if (probe && (probe.requires_confirmation || probe.file_format === "xlsx")) {
+        const excelFormats = new Set(["xlsx", "xlsm", "xls"]);
+        if (probe && (probe.requires_confirmation || excelFormats.has(probe.file_format))) {
           setPendingMappingProbe({ file, probe });
           return null;
         }
