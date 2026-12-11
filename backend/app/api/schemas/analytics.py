@@ -67,6 +67,10 @@ class MatrixRequest(StrictAnalyticsSchema):
     limit: int = Field(default=250, ge=10, le=250)
 
 
+class InsightsRequest(StrictAnalyticsSchema):
+    filters: FilterState = Field(default_factory=FilterState)
+
+
 class KpiSummaryOut(BaseModel):
     total_sales: float
     total_order_line_profit: float
@@ -143,9 +147,59 @@ class MatrixResponse(BaseModel):
     row_count: int
     total_product_groups: int
     returned_points: int
+    total_sales: float = 0.0
+    total_profit: float = 0.0
     thresholds: dict[str, Any]
     quadrant_counts: dict[str, int]
     quadrant_totals: dict[str, dict[str, Any]]
     points: list[dict[str, Any]]
     matrix_2d: list[dict[str, Any]]
     disclaimers: DisclaimersOut
+
+
+class ObservationFindingOut(BaseModel):
+    id: str
+    kind: Literal["loss_diagnosis", "driver_insight", "anomaly"]
+    severity: Literal["critical", "warning", "info"]
+    title: str
+    observation: str
+    threshold_applied: str
+    limitation: str
+    metrics: dict[str, Any]
+
+
+class AnomalyDetectorSummaryOut(BaseModel):
+    detector_id: str
+    label: str
+    unit: str
+    status: str
+    method: str
+    sample_count: int
+    flagged_count: int
+    flagged_rate_pct: float
+    median: float | None = None
+    mad: float | None = None
+    q1: float | None = None
+    q3: float | None = None
+    iqr: float | None = None
+    lower_bound: float | None = None
+    upper_bound: float | None = None
+    threshold_description: str
+    examples: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class DiagnosticDisclaimersOut(DisclaimersOut):
+    diagnostic_scope: str
+    anomaly_policy: str
+
+
+class InsightsResponse(BaseModel):
+    dataset_id: uuid.UUID
+    filter_echo: dict[str, Any]
+    row_count: int
+    contains_non_positive_rows: bool
+    kpis: KpiSummaryOut
+    summary_counts: dict[str, int]
+    findings: list[ObservationFindingOut]
+    anomaly_detectors: list[AnomalyDetectorSummaryOut]
+    disclaimers: DiagnosticDisclaimersOut

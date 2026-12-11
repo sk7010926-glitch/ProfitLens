@@ -10,6 +10,7 @@ const NAV_ITEMS = [
   { to: "/dataset", label: "Dataset" },
   { to: "/dashboard", label: "Dashboard" },
   { to: "/inspector", label: "Inspector" },
+  { to: "/insights", label: "Insights" },
   { to: "/profile", label: "Profile" },
 ];
 
@@ -58,7 +59,8 @@ export default function AppShell() {
                   className={({ isActive }) => `pl-nav-link ${isActive ? "active" : ""}`}
                 >
                   <span>{item.label}</span>
-                  {(item.to === "/dashboard" || item.to === "/inspector") && !activeDataset && (
+                  {(item.to === "/dashboard" || item.to === "/inspector" || item.to === "/insights") &&
+                    !activeDataset && (
                     <Badge tone="neutral">No dataset</Badge>
                   )}
                 </NavLink>

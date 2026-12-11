@@ -20,6 +20,7 @@ from app.services.validation_service import (
     REQUIRED_COLUMNS,
     SUPPORTED_DATE_FORMATS,
     detect_csv_encoding,
+    redact_text,
 )
 
 # Deterministic synonym & alias dictionary covering retail exports (no paid AI APIs)
@@ -49,7 +50,20 @@ CANONICAL_ALIASES: dict[str, tuple[str, ...]] = {
 
 _DATE_COLS = frozenset({"Order Date", "Ship Date"})
 _NUM_COLS = frozenset({"Sales", "Quantity", "Discount", "Profit", "Row ID"})
-_PII_NAME_HINTS = ("customer", "client", "buyer", "city", "postal", "zip")
+_PII_NAME_HINTS = (
+    "customer",
+    "client",
+    "buyer",
+    "city",
+    "postal",
+    "zip",
+    "email",
+    "e mail",
+    "phone",
+    "mobile",
+    "address",
+    "street",
+)
 
 
 def _norm_token(text: str) -> str:
@@ -294,7 +308,7 @@ def inspect_file_columns_and_sample(
             if h in pii_source_cols and val.strip():
                 row_obj[h] = "[REDACTED]"
             else:
-                row_obj[h] = val[:120]
+                row_obj[h] = redact_text(val)[:120]
         preview_rows.append(row_obj)
 
     return {

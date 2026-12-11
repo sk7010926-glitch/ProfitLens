@@ -58,7 +58,7 @@ export default function CategoryBreakdownChart({
                 <Legend />
                 <ReferenceLine y={0} stroke="#64748b" />
                 <Bar dataKey="sales" name="Sales ($)" fill="#1d4ed8" radius={[3, 3, 0, 0]} />
-                <Bar dataKey="profit" name="Order-Line Profit ($)" radius={[3, 3, 0, 0]}>
+                <Bar dataKey="profit" name="Order-Line Profit ($)" fill="#0f766e" radius={[3, 3, 0, 0]}>
                   {byCategory.map((entry) => (
                     <Cell
                       key={entry.category}

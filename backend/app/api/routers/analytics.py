@@ -10,6 +10,8 @@ from app.api.dependencies import (
 from app.api.schemas.analytics import (
     DashboardRequest,
     DashboardResponse,
+    InsightsRequest,
+    InsightsResponse,
     InspectorRequest,
     InspectorResponse,
     MatrixRequest,
@@ -17,6 +19,7 @@ from app.api.schemas.analytics import (
 )
 from app.core.concurrency import ConcurrencyGuards
 from app.db.models import DatasetSession
+from app.extensions.insight_engine import compute_diagnostic_insights
 from app.services.analytics_service import (
     compute_dashboard,
     compute_inspector,
@@ -80,3 +83,21 @@ def get_profitability_matrix(
                 df, dataset_id=dataset.dataset_id, req=payload
             )
     return MatrixResponse(**result)
+
+
+@router.post("/{dataset_id}/insights", response_model=InsightsResponse)
+def get_diagnostic_insights(
+    payload: InsightsRequest,
+    dataset: DatasetSession = Depends(require_owned_dataset),
+    session_store: SessionStore = Depends(get_session_store),
+    concurrency: ConcurrencyGuards = Depends(get_concurrency_guards),
+) -> InsightsResponse:
+    """Compute V2-A Profit Doctor, Automated Business Insights, and MAD/IQR Anomalies."""
+    with concurrency.acquire("analytics"):
+        with session_store.pin_dataset(
+            dataset_id=dataset.dataset_id, blob_key=dataset.blob_key
+        ) as df:
+            result = compute_diagnostic_insights(
+                df, dataset_id=dataset.dataset_id, filters=payload.filters
+            )
+    return InsightsResponse(**result)

@@ -987,6 +987,8 @@ def compute_profitability_matrix(
             "row_count": 0,
             "total_product_groups": 0,
             "returned_points": 0,
+            "total_sales": 0.0,
+            "total_profit": 0.0,
             "thresholds": {
                 "sales": _safe_round(req.sales_threshold if req.sales_threshold is not None else 0.0),
                 "margin_pct": _safe_round(margin_thresh),
@@ -1090,6 +1092,8 @@ def compute_profitability_matrix(
         "row_count": int(len(filtered)),
         "total_product_groups": len(all_points),
         "returned_points": len(bounded_points),
+        "total_sales": _safe_round(float(sales_arr.sum())),
+        "total_profit": _safe_round(float(profit_arr.sum())),
         "thresholds": {
             "sales": _safe_round(sales_thresh),
             "margin_pct": _safe_round(margin_thresh),

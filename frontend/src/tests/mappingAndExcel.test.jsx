@@ -200,10 +200,14 @@ describe("Phase 8B Smart Column Mapping (NF-01) & Excel Worksheet Modal (NF-02 /
     expect(screen.getByText(/Excel Formula Errors Detected in Sample/i)).toBeInTheDocument();
     expect(screen.getByText("[REDACTED]")).toBeInTheDocument();
 
-    // Switch worksheet to Orders
+    // Switch worksheet to Orders and wait for async probe state update to complete
     const sheetSelect = screen.getByLabelText("Excel Worksheet");
     fireEvent.change(sheetSelect, { target: { value: "Orders" } });
-    await waitFor(() => expect(inspectedSheets).toContain("Orders"));
+    await waitFor(() => {
+      expect(inspectedSheets).toContain("Orders");
+      expect(sheetSelect).toHaveValue("Orders");
+      expect(sheetSelect).not.toBeDisabled();
+    });
 
     // Duplicate mapping check disables confirm button
     const profitSelect = screen.getByLabelText("Source column for Profit");

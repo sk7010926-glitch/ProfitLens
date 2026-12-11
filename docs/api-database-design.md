@@ -55,15 +55,14 @@
 | **Exports** | `POST` | `/api/datasets/{dataset_id}/export/json` | `owned_dataset` + Proxy/CSRF | Download filtered `.json` summary + `FU-02` lineage (`200`, `401`, `403`, `404`, `422`) *(Implemented Phase 6; lineage additive Phase 8)* |
 | **Exports** | `GET` | `/api/datasets/{dataset_id}/export/cleaned-csv` | `owned_dataset` | Stream full unfiltered cleaned `.csv` attachment (`200`, `401`, `403`, `404`) *(Implemented Phase 6)* |
 
-### 2.2 Planned Extension Endpoints (`Phase 8B`, `V2`, & `V3` — Saved History Excluded)
-*(None of the endpoints below are implemented yet.)*
+### 2.2 Extension Endpoints (`Phase 8B` & `V2-A` Implemented; `V2-B`/`V2-C`/`V3` Planned — Saved History Excluded)
 
 | Phase / Tier | Method | Path | Guard | Purpose & Status Codes |
 | :--- | :--- | :--- | :--- | :--- |
-| **Phase 8B (`NF-01`, `NF-02`)** | `POST` | `/api/datasets/inspect-columns` | `verified_user` + Proxy/CSRF + Rate Limit | Probe `.csv`/`.xlsx`/`.xlsm`/`.xls` headers, sheets (`NF-02`), candidate mapping confidence & ambiguities (`NF-01`), PII-redacted sample rows (`200`, `400`, `403`, `413`, `422`, `429`) |
-| **Phase 8B (`NF-01`, `NF-02`)** | `POST` | `/api/datasets/upload` *(extended multipart)* | `verified_user` + Proxy/CSRF + Rate Limit | Optional `sheet_name` & user-confirmed `column_mapping` JSON feeding canonical validation/cleaning (`201`, `400`, `401`, `403`, `409`, `413`, `422`, `429`) |
-| **V2 (`NF-03`, `FU-03`, `NF-06`)** | `POST` | `/api/datasets/{dataset_id}/insights` | `owned_dataset` + Proxy/CSRF | Shared `DiagnosticInsightEngine`: Profit Doctor (`loss_diagnosis`), Business Insights (`driver_insight`), & Statistical Anomalies (`anomaly` via MAD/IQR) (`200`, `401`, `403`, `404`, `422`, `503`) |
-| **V2 (`PF-02`, `NF-05`)** | `POST` | `/api/datasets/{dataset_id}/recommendations` | `owned_dataset` + Proxy/CSRF | Shared `RecommendationRecoveryEngine`: ranked non-causal review candidates + static-volume recovery estimates (`200`, `401`, `403`, `404`, `422`, `503`) |
+| **Phase 8B (`NF-01`, `NF-02`, Implemented)** | `POST` | `/api/datasets/inspect-columns` | `verified_user` + Proxy/CSRF + Rate Limit | Probe `.csv`/`.xlsx`/`.xlsm`/`.xls` headers, sheets (`NF-02`), candidate mapping confidence & ambiguities (`NF-01`), PII-redacted sample rows (`200`, `400`, `403`, `413`, `422`, `429`) |
+| **Phase 8B (`NF-01`, `NF-02`, Implemented)** | `POST` | `/api/datasets/upload` *(extended multipart)* | `verified_user` + Proxy/CSRF + Rate Limit | Optional `sheet_name` & user-confirmed `column_mapping` JSON feeding canonical validation/cleaning (`201`, `400`, `401`, `403`, `409`, `413`, `422`, `429`) |
+| **V2-A (`NF-03`, `FU-03`, `NF-06`, Implemented)** | `POST` | `/api/datasets/{dataset_id}/insights` | `owned_dataset` + Proxy/CSRF | Shared `DiagnosticInsightEngine`: Profit Doctor (`loss_diagnosis`), Business Insights (`driver_insight`), & Statistical Anomalies (`anomaly` via MAD/IQR) (`200`, `401`, `403`, `404`, `422`, `503`) |
+| **V2-B/C (`PF-02`, `NF-05`, Planned)** | `POST` | `/api/datasets/{dataset_id}/recommendations` | `owned_dataset` + Proxy/CSRF | Shared `RecommendationRecoveryEngine`: ranked non-causal review candidates + static-volume recovery estimates (`200`, `401`, `403`, `404`, `422`, `503`) |
 | **V2 (`PF-01`)** | `POST` | `/api/datasets/{dataset_id}/simulate/discount` | `owned_dataset` + Proxy/CSRF | Forward What-If discount-cap simulation (`SimulationEngine`) (`200`, `401`, `403`, `404`, `422`, `503`) |
 | **V2 (`NF-07`)** | `POST` | `/api/datasets/{dataset_id}/simulate/reverse` | `owned_dataset` + Proxy/CSRF | Inverse target margin `%` / target profit solver (`SimulationEngine` parity) (`200`, `401`, `403`, `404`, `422`, `503`) |
 | **V2 (`NF-04` Conditional)** | `POST` | `/api/datasets/{dataset_id}/true-profit` | `owned_dataset` + Proxy/CSRF | Adjusted profit using mapped cost columns OR incremental expenses + mandatory `confirm_expenses_not_already_deducted=true` (`200`, `400`, `401`, `403`, `404`, `422`, `503`) |

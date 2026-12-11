@@ -42,6 +42,18 @@ a:hover {
   font-size: 0.9em;
 }
 
+.pl-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 .skip-link {
   position: absolute;
   left: -9999px;
@@ -404,6 +416,10 @@ a:hover {
 
 .pl-btn-secondary:hover:not(:disabled) {
   background: var(--bg-muted);
+}
+
+a.pl-btn:hover {
+  text-decoration: none;
 }
 
 .pl-btn-danger {

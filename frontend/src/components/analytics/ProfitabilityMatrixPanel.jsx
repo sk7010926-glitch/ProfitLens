@@ -185,14 +185,18 @@ export default function ProfitabilityMatrixPanel({
   }
 
   const quadrantTotals = matrix?.quadrant_totals || {};
-  const reconciledSales = Object.values(quadrantTotals).reduce(
-    (sum, item) => sum + (item?.total_sales || 0),
-    0
-  );
-  const reconciledProfit = Object.values(quadrantTotals).reduce(
-    (sum, item) => sum + (item?.total_profit || 0),
-    0
-  );
+  const reconciledSales =
+    matrix?.total_sales ??
+    Object.values(quadrantTotals).reduce(
+      (sum, item) => sum + (item?.total_sales || 0),
+      0
+    );
+  const reconciledProfit =
+    matrix?.total_profit ??
+    Object.values(quadrantTotals).reduce(
+      (sum, item) => sum + (item?.total_profit || 0),
+      0
+    );
 
   return (
     <Card

@@ -202,24 +202,48 @@ def validate_openxml_security(
                     message="Workbook failed ZIP decompression ratio bomb defense.",
                 )
 
-            # Pre-scan XML headers/rels for XXE DOCTYPE/ENTITY declarations & externalLinkPath rels
+            # Pre-scan XML headers/rels for XXE DOCTYPE/ENTITY declarations, externalLinkPath rels,
+            # and verify actual decompressed stream size against fake ZIP central-directory headers.
+            actual_xml_bytes = 0
             for info in infos:
                 lname = info.filename.lower()
                 if not (lname.endswith(".xml") or lname.endswith(".rels")):
                     continue
                 with zf.open(info, "r") as member:
                     prefix = member.read(_XML_PREFIX_SCAN_BYTES)
-                upper_prefix = prefix.upper()
-                if b"<!DOCTYPE" in upper_prefix or b"<!ENTITY" in upper_prefix:
-                    raise ValidationAppError(
-                        code="UNSAFE_XML_CONTENT",
-                        message="Unsafe XML entity declarations (XXE) detected in workbook.",
-                    )
-                if lname.endswith(".rels") and b"externallinkpath" in prefix.lower():
-                    raise ValidationAppError(
-                        code="EXTERNAL_LINKS_REJECTED",
-                        message="Workbooks with external relationship links are rejected for security.",
-                    )
+                    actual_xml_bytes += len(prefix)
+                    if actual_xml_bytes > max_uncompressed:
+                        raise PayloadTooLargeError(
+                            code="EXCEL_DECOMPRESSION_LIMIT",
+                            message=(
+                                f"Workbook decompressed XML stream exceeds safe limit "
+                                f"({max_uncompressed // (1024 * 1024)} MB)."
+                            ),
+                        )
+                    upper_prefix = prefix.upper()
+                    if b"<!DOCTYPE" in upper_prefix or b"<!ENTITY" in upper_prefix:
+                        raise ValidationAppError(
+                            code="UNSAFE_XML_CONTENT",
+                            message="Unsafe XML entity declarations (XXE) detected in workbook.",
+                        )
+                    if lname.endswith(".rels") and b"externallinkpath" in prefix.lower():
+                        raise ValidationAppError(
+                            code="EXTERNAL_LINKS_REJECTED",
+                            message="Workbooks with external relationship links are rejected for security.",
+                        )
+                    while True:
+                        chunk = member.read(65536)
+                        if not chunk:
+                            break
+                        actual_xml_bytes += len(chunk)
+                        if actual_xml_bytes > max_uncompressed:
+                            raise PayloadTooLargeError(
+                                code="EXCEL_DECOMPRESSION_LIMIT",
+                                message=(
+                                    f"Workbook decompressed XML stream exceeds safe limit "
+                                    f"({max_uncompressed // (1024 * 1024)} MB)."
+                                ),
+                            )
     except zipfile.BadZipFile as exc:
         raise BadRequestError(
             code="INVALID_WORKBOOK",

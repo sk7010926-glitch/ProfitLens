@@ -107,8 +107,8 @@ export default function DashboardPage() {
               </div>
             )}
             <div>
-              <Link to="/dataset">
-                <Button>Go to Dataset Hub</Button>
+              <Link to="/dataset" className="pl-btn pl-btn-primary">
+                Go to Dataset Hub
               </Link>
             </div>
           </div>
@@ -137,10 +137,11 @@ export default function DashboardPage() {
 
         <div className="pl-stack-sm no-print" style={{ alignItems: "flex-end" }}>
           <div className="pl-row-wrap">
-            <Link to="/inspector">
-              <Button variant="secondary" size="sm">
-                Open Product &amp; Loss Inspector
-              </Button>
+            <Link to="/inspector" className="pl-btn pl-btn-secondary pl-btn-sm">
+              Open Product &amp; Loss Inspector
+            </Link>
+            <Link to="/insights" className="pl-btn pl-btn-secondary pl-btn-sm">
+              Insights &amp; Profit Doctor
             </Link>
             <ExportActionBar
               datasetId={datasetId}
@@ -207,41 +208,49 @@ export default function DashboardPage() {
 
       {dashboard && (
         <>
+          <span className="pl-sr-only" aria-live="polite" role="status">
+            {`Dashboard updated: ${dashboard.row_count} matching order lines`}
+          </span>
+
           <KpiStrip
             kpis={dashboard.kpis}
             containsNonPositiveRows={dashboard.contains_non_positive_rows}
             disclaimers={dashboard.disclaimers}
           />
 
-          <MonthlyTrendChart
-            trends={dashboard.trends}
-            granularity={trendGranularity}
-            onGranularityChange={setTrendGranularity}
-            disabled={loading}
-          />
+          {dashboard.row_count > 0 && (
+            <>
+              <MonthlyTrendChart
+                trends={dashboard.trends}
+                granularity={trendGranularity}
+                onGranularityChange={setTrendGranularity}
+                disabled={loading}
+              />
 
-          <CategoryBreakdownChart
-            byCategory={dashboard.by_category}
-            bySubCategory={dashboard.by_sub_category}
-          />
+              <CategoryBreakdownChart
+                byCategory={dashboard.by_category}
+                bySubCategory={dashboard.by_sub_category}
+              />
 
-          <ProfitabilityMatrixPanel
-            datasetId={datasetId}
-            filters={filters}
-            dashboardKpis={dashboard.kpis}
-          />
+              <ProfitabilityMatrixPanel
+                datasetId={datasetId}
+                filters={filters}
+                dashboardKpis={dashboard.kpis}
+              />
 
-          <DiscountTierPanel
-            byDiscountTier={dashboard.by_discount_tier}
-            disclaimer={dashboard.disclaimers?.discount_causality}
-          />
+              <DiscountTierPanel
+                byDiscountTier={dashboard.by_discount_tier}
+                disclaimer={dashboard.disclaimers?.discount_causality}
+              />
 
-          <RegionSegmentShipPanel
-            byRegion={dashboard.by_region}
-            byState={dashboard.by_state}
-            bySegment={dashboard.by_segment}
-            byShipMode={dashboard.by_ship_mode}
-          />
+              <RegionSegmentShipPanel
+                byRegion={dashboard.by_region}
+                byState={dashboard.by_state}
+                bySegment={dashboard.by_segment}
+                byShipMode={dashboard.by_ship_mode}
+              />
+            </>
+          )}
         </>
       )}
     </div>

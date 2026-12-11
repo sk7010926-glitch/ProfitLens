@@ -243,7 +243,7 @@ export default function InspectorPage() {
     const timer = setTimeout(() => {
       setDebouncedSearch(searchInput.trim());
       setPage(1);
-    }, 220);
+    }, 300);
     return () => clearTimeout(timer);
   }, [searchInput]);
 
@@ -358,8 +358,8 @@ export default function InspectorPage() {
               </div>
             )}
             <div>
-              <Link to="/dataset">
-                <Button>Go to Dataset Hub</Button>
+              <Link to="/dataset" className="pl-btn pl-btn-primary">
+                Go to Dataset Hub
               </Link>
             </div>
           </div>
@@ -387,10 +387,8 @@ export default function InspectorPage() {
         </div>
 
         <div className="pl-row-wrap no-print">
-          <Link to="/dashboard">
-            <Button variant="secondary" size="sm">
-              Back to Dashboard
-            </Button>
+          <Link to="/dashboard" className="pl-btn pl-btn-secondary pl-btn-sm">
+            Back to Dashboard
           </Link>
           <ExportActionBar
             datasetId={datasetId}
@@ -436,14 +434,14 @@ export default function InspectorPage() {
 
             <div className="pl-row-wrap" style={{ minWidth: 260 }}>
               <label className="skip-link" htmlFor={searchId}>
-                Search inspector records
+                Search within filtered results
               </label>
               <input
                 id={searchId}
                 type="search"
                 className="pl-input"
-                placeholder="Search ID, product, order, state..."
-                aria-label="Search inspector records"
+                placeholder="Search within filtered results..."
+                aria-label="Search within filtered results"
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
               />

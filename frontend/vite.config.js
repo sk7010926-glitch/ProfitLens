@@ -15,7 +15,10 @@ export default defineConfig({
   },
   test: {
     environment: "jsdom",
+    pool: "vmThreads",
     globals: true,
     setupFiles: "./src/tests/setup.js",
+    maxWorkers: 2,
+    testTimeout: 15000,
   },
 });

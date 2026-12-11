@@ -63,3 +63,13 @@ export function fetchMatrix(
     signal,
   });
 }
+
+export function fetchInsights(datasetId, { filters, signal } = {}) {
+  return apiRequest(`/datasets/${encodeURIComponent(datasetId)}/insights`, {
+    method: "POST",
+    body: {
+      filters,
+    },
+    signal,
+  });
+}

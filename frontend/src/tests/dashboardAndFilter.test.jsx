@@ -200,9 +200,9 @@ describe("Phase 8 Dashboard, Unified GlobalFilterBar, Profitability Matrix & Edg
 
     const salesMatches = await screen.findAllByText("$2,297,200.86");
     expect(salesMatches.length).toBeGreaterThanOrEqual(1);
+    expect(await screen.findByText(/Category × Region Matrix Breakdown/i)).toBeInTheDocument();
     expect(screen.getAllByText("$286,397.02").length).toBeGreaterThanOrEqual(2);
     expect(screen.getByText(/correlation does not prove causation/i)).toBeInTheDocument();
-    expect(await screen.findByText(/Category × Region Matrix Breakdown/i)).toBeInTheDocument();
 
     // Trigger West filter (delayed) then quickly add/switch to East (fast)
     fireEvent.click(screen.getByRole("button", { name: "West" }));

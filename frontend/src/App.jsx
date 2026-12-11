@@ -16,6 +16,7 @@ import VerifyEmailPage from "./pages/auth/VerifyEmailPage.jsx";
 const DatasetPage = lazy(() => import("./pages/DatasetPage.jsx"));
 const DashboardPage = lazy(() => import("./pages/DashboardPage.jsx"));
 const InspectorPage = lazy(() => import("./pages/InspectorPage.jsx"));
+const InsightsPage = lazy(() => import("./pages/InsightsPage.jsx"));
 const ProfilePage = lazy(() => import("./pages/ProfilePage.jsx"));
 
 function RouteFallback() {
@@ -50,6 +51,7 @@ export function ProfitLensRoutes() {
                     <Route path="/dataset" element={<DatasetPage />} />
                     <Route path="/dashboard" element={<DashboardPage />} />
                     <Route path="/inspector" element={<InspectorPage />} />
+                    <Route path="/insights" element={<InsightsPage />} />
                     <Route path="/profile" element={<ProfilePage />} />
                   </Route>
                 </Route>
